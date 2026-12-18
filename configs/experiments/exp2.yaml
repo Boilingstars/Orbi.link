@@ -1,0 +1,31 @@
+# Exp2 — scaling of control traffic, accuracy and route computation with N.
+# Main series: the same per-node generation intensity (lambda_node = 100 packets/s,
+# about rho = 0.3 at N = 1024) and the same packet size for every N; rho is recorded.
+# Second series, reported apart: the same normalised load rho = 0.3. Third, optional:
+# the main series with a moderate background interference I/P_n = 0.1.
+name: exp2
+stage: final
+description: Масштабирование служебного обмена, N=48..1024, без внеплановых отказов.
+requires_frozen: true
+methods: [B1, B2, B3_threshold, B3_periodic, B4, B5, B6, B7, B8, O1, O2]
+seeds:
+  smoke: [200]
+  full: [200, 201, 202, 203, 204]
+profiles:
+  smoke: {warmup_s: 2.0, measure_s: 4.0, drain_s: 1.0, sizes: [48, 96], levels: [lam100]}
+  full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
+scenario_defaults:
+  radio: rf
+series:
+  - id: same_lambda
+    sizes: [48, 96, 256, 512, 1024]
+    levels:
+      - {id: lam100, lambda_node_pkt_s: 100.0}
+  - id: same_rho
+    sizes: [48, 96, 256, 512, 1024]
+    levels:
+      - {id: rho0.3, rho: 0.3}
+  - id: same_lambda_interference
+    sizes: [48, 96, 256, 512, 1024]
+    levels:
+      - {id: lam100_I0.1, lambda_node_pkt_s: 100.0, background_interference_ratio: 0.1}

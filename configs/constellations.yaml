@@ -1,0 +1,42 @@
+# Synthetic Walker-delta shells (i:T/P/F), circular Kepler orbits. Not real TLE, not SGP4.
+# Fixed from geometry diagnostics only, before any protocol was run
+# (see README, section "Выбор группировок"):
+#  - 550 km: the in-plane chord of 8 satellites per plane (45 deg) grazes the
+#    80 km atmosphere margin, so N=16 cannot be connected; 800 km is the lowest
+#    scanned altitude where it can.
+#  - inclination 53 deg leaves the 2-plane N=16 shell disconnected at all times;
+#    70 deg keeps it connected for the whole period.
+#  - cross-plane terminals switch off above 60 deg latitude (planned handovers).
+shell:
+  altitude_m: 800.0e3
+  inclination_deg: 70.0
+  terminals_per_sat: 4
+  interplane_max_abs_lat_deg: 60.0
+
+sizes:
+  16:
+    planes: 2
+    sats_per_plane: 8
+    phasing: 1
+    interplane_max_abs_lat_deg: 90.0
+    note: "any cutoff below 70 deg disconnects the 2-plane shell; planned changes come from range/LOS only"
+  48:
+    planes: 6
+    sats_per_plane: 8
+    phasing: 0
+  96:
+    planes: 8
+    sats_per_plane: 12
+    phasing: 1
+  256:
+    planes: 16
+    sats_per_plane: 16
+    phasing: 1
+  512:
+    planes: 32
+    sats_per_plane: 16
+    phasing: 1
+  1024:
+    planes: 32
+    sats_per_plane: 32
+    phasing: 1

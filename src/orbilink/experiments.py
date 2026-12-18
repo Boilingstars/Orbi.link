@@ -1,0 +1,1295 @@
+"""Campaigns, single runs, constellation validation and result tables.
+
+A campaign expands ``configs/experiments/<name>.yaml`` into runs (scenario x method x
+seed), writes a manifest with a resource estimate, executes the runs (optionally in
+parallel worker processes) and rebuilds the series tables. Every run is identified
+by the hash of the sources, its configs, scenario, method parameters, seed and
+profile; ``--resume`` skips runs whose status is ``ok`` under that id.
+
+Layout under ``--out`` (default ``results``):
+
+    campaign_manifest.json
+    tapes/<tape_hash>.json
+    validation/<profile>/{constellations.csv, topology_timeseries.csv, report.md}
+    <experiment>/<profile>/
+        manifest.json  runs.csv  aggregate.csv  control_breakdown.csv
+        events.csv  metrics_timeseries.csv  summary.md
+        runs/<run_id>/{metrics.json, status.json, control.csv, events.csv, timeseries.csv}
+        logs/<run_id>.log
+    exp6/<profile>/{hyperparameter_candidates.csv, feasible_candidates.csv,
+                    selection_report.md, frozen_protocols.yaml}
+"""
+
+from __future__ import annotations
+
+import copy
+import csv
+import itertools
+import math
+import time
+import traceback
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from orbilink.config import (
+    ConfigError,
+    MethodConfig,
+    ProfileTiming,
+    ProtocolSet,
+    ScenarioConfig,
+    SimConfig,
+    config_dir,
+    load_constellations,
+    load_experiment,
+    load_protocols,
+    load_radio,
+    load_sim,
+)
+from orbilink.constellation import Constellation
+from orbilink.control.wire_format import data_packet_bits
+from orbilink.metrics import PRIMARY_METRICS, MetricObserver, aggregate
+from orbilink.orbit import EARTH_RADIUS_M
+from orbilink.provenance import environment, read_json, source_hash, stable_hash, to_jsonable, write_json
+from orbilink.rf_channel import RadioModel
+from orbilink.routing.weights import link_weight
+from orbilink.simulator import Simulator
+from orbilink.tape import EventTape, build_tape
+from orbilink.topology import Forecast, OrbitalGeometry, PotentialGraph, TrueNetwork, graph_statistics
+
+ID_COLUMNS = (
+    "experiment", "profile", "phase", "run_id", "status", "scenario", "series", "level", "n", "method", "protocol",
+    "method_status", "tuned", "protocol_config_id", "seed", "tape_hash", "radio", "dynamic", "rho", "burst_multiplier",
+    "traffic_profile", "interference_ratio", "background_interference_ratio", "interference_rate_per_orbit",
+    "isl_failure_rate_per_orbit", "sat_failure_rate_per_orbit", "orbit_error_rad", "buffer_bytes",
+    "lambda_node_pkt_s", "tape_offered_load_bps", "isl_failure_intervals", "sat_failure_intervals",
+    "interference_episodes", "warmup_s", "measure_s", "drain_s", "orbital_period_s", "error",
+)
+
+# Rough cost model of this implementation from smoke runs on a 4-core machine (see README);
+# check it on new hardware with tests/perf before trusting full-campaign estimates.
+COST_PER_PACKET_HOP_S = 4.0e-5
+COST_PER_NODE_SECOND_S = 2.5e-4
+COST_PER_SNAPSHOT_NODE_S = 2.0e-3
+BYTES_PER_PACKET = 120
+BYTES_PER_NODE = 60_000
+BYTES_PER_FLOW = 150
+
+
+def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | None = None, protocols_path: str | None = None,
+                 seeds=None, sizes=None, methods=None, scenarios=None, resume: bool = False, dry_run: bool = False,
+                 jobs: int = 1) -> dict:
+    campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs)
+    if dry_run:
+        return campaign.dry_run()
+
+    return campaign.run()
+
+
+class Context:
+    """All configuration a run needs, loadable again inside a worker process."""
+
+    def __init__(self, configs: Path, protocols_path: Path) -> None:
+        self.configs = Path(configs)
+        self.protocols_path = Path(protocols_path)
+        self.sim: SimConfig = load_sim(self.configs / "sim.yaml")
+        self.radios = {"rf": load_radio(self.configs / "radio_rf.yaml"), "nominal": load_radio(self.configs / "radio_nominal.yaml")}
+        self.constellations = load_constellations(self.configs / "constellations.yaml")
+        self.protocols: ProtocolSet = load_protocols(self.protocols_path)
+        self._worlds: dict = {}
+
+    def paths(self) -> dict:
+        return {"configs": str(self.configs), "protocols": str(self.protocols_path)}
+
+    def config_hash(self, scenario: ScenarioConfig) -> str:
+        return stable_hash({
+            "sim": self.sim,
+            "radio": self.radios[scenario.radio],
+            "constellation": self.constellations[scenario.n],
+            "flooding": self.protocols.flooding,
+        })
+
+    def world(self, scenario: ScenarioConfig) -> "World":
+        key = (scenario.n, scenario.radio, scenario.dynamic)
+        if key not in self._worlds:
+            if scenario.n not in self.constellations:
+                raise ConfigError(f"no constellation layout for N={scenario.n}")
+
+            constellation = Constellation(self.constellations[scenario.n])
+            radio = RadioModel(self.radios[scenario.radio])
+            self._worlds[key] = World.orbital(constellation, radio, scenario.dynamic)
+
+        return self._worlds[key]
+
+
+@dataclass
+class World:
+    """Candidate graph and the catalog geometry of one constellation and radio profile."""
+
+    graph: PotentialGraph
+    radio: RadioModel
+    catalog: object
+    period_s: float
+    constellation: Constellation | None = None
+    _reference: dict = field(default_factory=dict)
+
+    @classmethod
+    def orbital(cls, constellation: Constellation, radio: RadioModel, dynamic: bool) -> "World":
+        graph = PotentialGraph.from_constellation(constellation)
+        catalog = OrbitalGeometry(graph, constellation, radio, constellation.propagator(), dynamic)
+        return cls(graph, radio, catalog, constellation.period_s, constellation)
+
+    def true_geometry(self, arg_lat_offset: np.ndarray):
+        if self.constellation is None or not np.any(arg_lat_offset):
+            return self.catalog
+
+        return OrbitalGeometry(self.graph, self.constellation, self.radio, self.constellation.propagator(arg_lat_offset), self.catalog.dynamic)
+
+    def reference(self, packet_bits: int, processing_s: float) -> dict:
+        key = (packet_bits, processing_s)
+        if key not in self._reference:
+            # Nominal capacity and mean hop count of the forecast graph at t = 0.
+            forecast = Forecast(self.graph, self.catalog, self.radio, 1.0, packet_bits, processing_s)
+            forecast.advance(0.0)
+            stats = graph_statistics(self.graph.n, forecast.available, self.graph, max_sources=64)
+            self._reference[key] = {
+                "sum_capacity_bps": float(sum(c for c, a in zip(forecast.capacities, forecast.available) if a)),
+                "mean_hops": float(stats["mean_hops_largest_scc"] or 1.0),
+            }
+
+        return self._reference[key]
+
+    def active_links_at(self, t: float) -> np.ndarray:
+        snap = self.catalog.snapshot(t)
+        ok = snap.geometric_ok & self.radio.snr_ok(snap.snr_clear)
+        return ok[0::2] & ok[1::2]
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    experiment: str
+    profile: str
+    scenario: ScenarioConfig
+    method: MethodConfig
+    seed: int
+    timing: ProfileTiming
+    phase: str = "main"
+
+    def identity(self, ctx: Context, source: str) -> dict:
+        return {
+            "source": source,
+            "config": ctx.config_hash(self.scenario),
+            "experiment": self.experiment,
+            "profile": self.profile,
+            "phase": self.phase,
+            "scenario": self.scenario,
+            "protocol": self.method.protocol,
+            "params": self.method.params,
+            "seed": self.seed,
+            "timing": self.timing,
+        }
+
+    def run_id(self, ctx: Context, source: str) -> str:
+        return f"{self.scenario.id}__{self.method.method_id.replace('#', '-')}__s{self.seed}__{stable_hash(self.identity(ctx, source))[:10]}"
+
+
+def run_single(ctx: Context, spec: RunSpec, *, keep_trace: int = 0) -> dict:
+    """Build the tape and the simulator of one run, run it and return its tables."""
+    scenario = spec.scenario
+    world = ctx.world(scenario)
+    warmup, measure, drain = resolve_timing(spec.timing, scenario, world.period_s)
+    tape = make_tape(ctx.sim, world, scenario, spec.seed, warmup, warmup + measure, warmup + measure + drain)
+    observer = simulate(world, tape, ctx.sim, scenario, spec.method, ctx.protocols, (warmup, measure, drain), spec.seed, keep_trace=keep_trace)
+
+    row = _identity_row(spec, tape, (warmup, measure, drain), world.period_s)
+    row.update(observer.result)
+    return {
+        "row": row,
+        "na_reasons": observer.na_reasons,
+        "control_rows": observer.control_rows,
+        "event_rows": observer.event_rows,
+        "timeseries_rows": observer.timeseries_rows,
+        "tape": tape,
+        "observer": observer,
+    }
+
+
+def simulate(world: World, tape: EventTape, sim_cfg: SimConfig, scenario: ScenarioConfig, method: MethodConfig,
+             protocols: ProtocolSet, windows: tuple, seed: int, *, keep_trace: int = 0) -> MetricObserver:
+    sim = build_simulator(world, tape, sim_cfg, scenario, method, protocols, windows, seed, keep_trace=keep_trace)
+    sim.run()
+    return sim.observer
+
+
+def build_simulator(world: World, tape: EventTape, sim_cfg: SimConfig, scenario: ScenarioConfig, method: MethodConfig,
+                    protocols: ProtocolSet, windows: tuple, seed: int, *, keep_trace: int = 0) -> Simulator:
+    graph = world.graph
+    data_bits = data_packet_bits(sim_cfg.payload_bytes, sim_cfg.framing_profile)
+    processing_s = world.radio.cfg.processing_delay_s
+
+    # Catalog forecast and hidden truth (the truth may follow perturbed orbits).
+    forecast = Forecast(graph, world.catalog, world.radio, sim_cfg.orbit_step_s, data_bits, processing_s)
+    truth = TrueNetwork(graph, world.true_geometry(tape.arg_lat_offset), world.radio, sim_cfg.orbit_step_s)
+    observer = MetricObserver(seed, convergence_nodes=sim_cfg.convergence_nodes, convergence_max_active=sim_cfg.convergence_max_active,
+                              keep_trace=keep_trace, reservoir_size=sim_cfg.reservoir_size)
+
+    warmup, measure, drain = windows
+    return Simulator(graph=graph, truth=truth, forecast=forecast, sim_cfg=sim_cfg, scenario=scenario, tape=tape, method=method,
+                     protocols=protocols, observer=observer, warmup_s=warmup, measure_s=measure, drain_s=drain, seed=seed)
+
+
+def make_tape(sim_cfg: SimConfig, world: World, scenario: ScenarioConfig, seed: int, warmup_s: float, gen_end_s: float, t_end_s: float) -> EventTape:
+    data_bits = data_packet_bits(sim_cfg.payload_bytes, sim_cfg.framing_profile)
+    reference = world.reference(data_bits, world.radio.cfg.processing_delay_s)
+    return build_tape(scenario, seed, n=world.graph.n, num_links=world.graph.num_links, period_s=world.period_s, warmup_s=warmup_s,
+                      gen_end_s=gen_end_s, t_end_s=t_end_s, packet_bits=data_bits, reference=reference,
+                      active_links_at=world.active_links_at)
+
+
+def resolve_timing(timing: ProfileTiming, scenario: ScenarioConfig, period_s: float) -> tuple[float, float, float]:
+    if not scenario.dynamic and timing.static_measure_s is not None:
+        measure = timing.static_measure_s
+    elif timing.measure_s is not None:
+        measure = timing.measure_s
+    else:
+        measure = timing.measure_orbits * period_s
+
+    return timing.warmup_s, float(measure), timing.drain_s
+
+
+def run_validation(*, constellations_path=None, radio_path=None, profile: str = "full", sizes=None, out_root: Path = Path("results")) -> dict:
+    """Constellation and topology diagnostics before any network experiment."""
+    configs = config_dir()
+    specs = load_constellations(constellations_path or configs / "constellations.yaml")
+    radio = RadioModel(load_radio(radio_path or configs / "radio_rf.yaml"))
+    sim_cfg = load_sim(configs / "sim.yaml")
+    out_dir = Path(out_root) / "validation" / profile
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    summaries, series, failures = [], [], []
+    for n in sorted(specs):
+        if sizes and n not in sizes:
+            continue
+
+        summary, rows, problems = _validate_size(Constellation(specs[n]), radio, sim_cfg, profile)
+        summaries.append(summary)
+        series.extend(rows)
+        failures.extend(f"N={n}: {p}" for p in problems)
+
+    # Tables and the PASS/FAIL report.
+    write_csv(out_dir / "constellations.csv", summaries)
+    write_csv(out_dir / "topology_timeseries.csv", series)
+    status = "FAIL" if failures else "PASS"
+    _write_validation_report(out_dir / "report.md", summaries, failures, status, profile)
+    _update_campaign_manifest(Path(out_root), "validation", profile, {"status": status, "sizes": [s["n"] for s in summaries]})
+    return {"status": status, "summary_line": f"validation {profile}: {status} for N={[s['n'] for s in summaries]} -> {out_dir}", "failures": failures}
+
+
+def summarize_results(root: Path) -> list[str]:
+    lines = []
+    for manifest in sorted(Path(root).glob("*/*/manifest.json")):
+        series_dir = manifest.parent
+        info = summarize_series(series_dir)
+        lines.append(f"{series_dir}: {info['ok']}/{info['planned']} ok, {info['failed']} failed, {info['missing']} missing")
+
+    if not lines:
+        lines.append(f"no series manifests under {root}")
+
+    return lines
+
+
+class Campaign:
+    def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs) -> None:
+        self.name = name
+        self.profile = profile
+        self.out_root = out_root
+        self.resume = resume
+        self.jobs = max(1, int(jobs or 1))
+        self.configs = Path(configs) if configs else config_dir()
+        self.exp = load_experiment(self.configs / "experiments" / f"{name}.yaml")
+        if profile not in self.exp.profiles:
+            raise ConfigError(f"{name}: no profile {profile!r}")
+
+        # Frozen protocols are mandatory for full post-calibration series.
+        default_protocols = self.configs / "protocols.yaml"
+        self.ctx = Context(self.configs, Path(protocols_path) if protocols_path else default_protocols)
+        if self.exp.requires_frozen and profile == "full" and not self.ctx.protocols.frozen:
+            raise ConfigError(f"{name} --profile full needs --protocols <frozen_protocols.yaml> written by exp6")
+
+        if self.exp.requires_frozen and profile == "full" and self.ctx.protocols.smoke_only:
+            raise ConfigError(f"{name} --profile full needs a frozen file from exp6 --profile full, not from smoke")
+
+        self.untuned = self.exp.requires_frozen and (not self.ctx.protocols.frozen or self.ctx.protocols.smoke_only)
+        self._check_seed_ranges()
+        self.filters = {"seeds": seeds, "sizes": sizes, "methods": methods, "scenarios": scenarios}
+        self.dir = out_root / name / profile
+        self.source = source_hash()
+        self.timing = self.exp.profiles[profile]
+
+    def plan(self, methods: list[MethodConfig] | None = None, seeds=None, phase: str = "main", scenarios=None) -> list[RunSpec]:
+        f = self.filters
+        scenario_list = scenarios if scenarios is not None else self.scenarios()
+        seed_list = seeds if seeds is not None else [s for s in self.exp.seeds[self.profile] if not f["seeds"] or s in f["seeds"]]
+        method_list = methods if methods is not None else self.methods()
+
+        # Scenario-major order keeps the per-process world and tape caches warm.
+        return [
+            RunSpec(self.name, self.profile, sc, m, seed, self.timing, phase)
+            for sc in scenario_list
+            for seed in seed_list
+            for m in method_list
+        ]
+
+    def scenarios(self) -> list[ScenarioConfig]:
+        f = self.filters
+        out = []
+        for sc in self.exp.scenarios(self.profile):
+            if f["sizes"] and sc.n not in f["sizes"]:
+                continue
+
+            if f["scenarios"] and sc.id not in f["scenarios"] and sc.level not in f["scenarios"]:
+                continue
+
+            out.append(sc)
+
+        return out
+
+    def methods(self) -> list[MethodConfig]:
+        f = self.filters
+        out = []
+        for method_id in self.exp.methods:
+            if f["methods"] and method_id not in f["methods"]:
+                continue
+
+            method = self.ctx.protocols.method(method_id)
+            if self.untuned and method.status != "oracle":
+                method = replace(method, status=f"{method.status}_untuned")
+
+            out.append(method)
+
+        return out
+
+    def run(self) -> dict:
+        if self.exp.search:
+            return HyperparameterSearch(self).run()
+
+        specs = self.plan()
+        self._write_manifest(specs)
+        results = self.execute(specs)
+        info = summarize_series(self.dir)
+        return self._finish(results, info)
+
+    def dry_run(self) -> dict:
+        specs = HyperparameterSearch(self).planned_specs() if self.exp.search else self.plan()
+        manifest = self._write_manifest(specs, dry_run=True)
+        est = manifest["estimate"]
+        line = (f"{self.name} {self.profile} dry-run: {len(specs)} runs, est. {est['cpu_hours']:.2f} CPU-h "
+                f"({est['wall_hours_at_jobs']:.2f} h at --jobs {self.jobs}), peak ~{est['peak_memory_gb']:.2f} GB per worker -> {self.dir / 'manifest.json'}")
+        return {"summary_line": line, "failed": 0}
+
+    def execute(self, specs: list[RunSpec]) -> list[dict]:
+        ids = [spec.run_id(self.ctx, self.source) for spec in specs]
+        todo = []
+        results = []
+        for spec, run_id in zip(specs, ids):
+            status_path = self.dir / "runs" / run_id / "status.json"
+            if self.resume and status_path.exists() and read_json(status_path).get("status") == "ok":
+                results.append({"run_id": run_id, "status": "skipped_ok"})
+                continue
+
+            todo.append((spec, run_id))
+
+        # Sequential in-process, or independent worker processes.
+        if self.jobs == 1 or len(todo) <= 1:
+            for spec, run_id in todo:
+                results.append(_execute_run(self.ctx, spec, run_id, self.dir, self.out_root))
+        else:
+            paths = self.ctx.paths()
+            with ProcessPoolExecutor(max_workers=self.jobs) as pool:
+                futures = [pool.submit(_worker, paths, spec, run_id, str(self.dir), str(self.out_root)) for spec, run_id in todo]
+                for fut in as_completed(futures):
+                    results.append(fut.result())
+
+        return results
+
+    def _write_manifest(self, specs: list[RunSpec], dry_run: bool = False, extra: dict | None = None) -> dict:
+        runs = []
+        total_s = 0.0
+        peak = 0.0
+        for spec in specs:
+            est_s, mem = self._estimate(spec)
+            total_s += est_s
+            peak = max(peak, mem)
+            runs.append({
+                "run_id": spec.run_id(self.ctx, self.source),
+                "phase": spec.phase,
+                "scenario": spec.scenario.id,
+                "n": spec.scenario.n,
+                "method": spec.method.method_id,
+                "seed": spec.seed,
+                "est_cpu_s": round(est_s, 1),
+            })
+
+        manifest = {
+            "experiment": self.name,
+            "profile": self.profile,
+            "stage": self.exp.stage,
+            "description": self.exp.description,
+            "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "dry_run": dry_run,
+            "protocols_file": str(self.ctx.protocols_path),
+            "protocols_frozen": self.ctx.protocols.frozen,
+            "untuned": self.untuned,
+            "timing": self.timing,
+            "filters": self.filters,
+            "counts": {
+                "runs": len(specs),
+                "scenarios": len({r["scenario"] for r in runs}),
+                "methods": len({r["method"] for r in runs}),
+                "seeds": sorted({r["seed"] for r in runs}),
+            },
+            "estimate": {
+                "cpu_hours": total_s / 3600.0,
+                "wall_hours_at_jobs": total_s / 3600.0 / self.jobs,
+                "peak_memory_gb": peak / 1e9,
+                "model": "rough per-run cost model in experiments.py (COST_* constants)",
+            },
+            "environment": environment(),
+            "runs": runs,
+            **(extra or {}),
+        }
+        write_json(self.dir / "manifest.json", manifest)
+        _update_campaign_manifest(self.out_root, self.name, self.profile, {"planned": len(specs), "dry_run": dry_run})
+        return manifest
+
+    def _estimate(self, spec: RunSpec) -> tuple[float, float]:
+        world = self.ctx.world(spec.scenario)
+        warmup, measure, drain = resolve_timing(spec.timing, spec.scenario, world.period_s)
+        bits = data_packet_bits(self.ctx.sim.payload_bytes, self.ctx.sim.framing_profile)
+        ref = world.reference(bits, world.radio.cfg.processing_delay_s)
+        n = spec.scenario.n
+        duration = warmup + measure + drain
+
+        # Packets times hops, node-seconds of protocol work, and observer snapshots.
+        lam = spec.scenario.lambda_node_pkt_s
+        if lam is None:
+            lam = spec.scenario.rho * ref["sum_capacity_bps"] / (n * bits * ref["mean_hops"])
+
+        packets = lam * n * (warmup + measure)
+        snapshots = measure / self.ctx.sim.snapshot_interval_s
+        seconds = (COST_PER_PACKET_HOP_S * packets * (ref["mean_hops"] + 1) + COST_PER_NODE_SECOND_S * n * duration
+                   + COST_PER_SNAPSHOT_NODE_S * snapshots * n)
+        # Memory: one traffic chunk, per-node state and the per-flow jitter table.
+        chunk_packets = lam * n * 10.0
+        memory = BYTES_PER_PACKET * chunk_packets + BYTES_PER_NODE * n + BYTES_PER_FLOW * min(packets, n * (n - 1)) + 2e8
+        return seconds, memory
+
+    def _check_seed_ranges(self) -> None:
+        with open(self.configs / "seeds.yaml", encoding="utf-8") as fh:
+            ranges = yaml.safe_load(fh)
+
+        # Validation seeds of a calibration have their own disjoint range.
+        for key, seeds in self.exp.seeds.items():
+            stage = "validation" if key.endswith("_validation") else self.exp.stage
+            lo, hi = ranges[stage]
+            outside = [s for s in seeds if not lo <= s <= hi]
+            if outside:
+                raise ConfigError(f"{self.name}: seeds {outside} of '{key}' are outside the {stage} range [{lo}, {hi}]")
+
+    def _finish(self, results: list[dict], info: dict) -> dict:
+        failed = sum(1 for r in results if r["status"] == "failed")
+        skipped = sum(1 for r in results if r["status"] == "skipped_ok")
+        _update_campaign_manifest(self.out_root, self.name, self.profile, {"planned": info["planned"], "ok": info["ok"], "failed": info["failed"]})
+        line = f"{self.name} {self.profile}: {info['ok']}/{info['planned']} ok, {failed} failed, {skipped} resumed -> {self.dir}"
+        return {"summary_line": line, "failed": failed}
+
+
+class HyperparameterSearch:
+    """Exp6: candidate grids on calibration tapes, a fixed selection rule, validation, freeze.
+
+    Rule (fixed before any run): a candidate is feasible when, for every calibration
+    scenario, the mean over calibration seeds of Pr{S > 1 + eps} is <= delta and all its
+    runs finished; among feasible candidates of a family the one with the smallest mean
+    over scenarios of the per-scenario mean R_ctrl (control_traffic_bps) wins; ties go
+    to the earlier candidate. Without a feasible candidate the family is reported as
+    NO_FEASIBLE_CONFIG and the candidate with the smallest worst-scenario violation is
+    frozen with that status, never as constraint-satisfying.
+    """
+
+    def __init__(self, campaign: Campaign) -> None:
+        self.c = campaign
+        self.search = campaign.exp.search
+        self.objective = self.search.get("objective", "control_traffic_bps")
+        self.constraint = self.search.get("constraint_metric", "stretch_violation_eps0.1")
+        self.delta = float(self.search.get("delta", 0.05))
+        self.report_constraints = dict(self.search.get("report_constraints") or {})
+        self.families = list(self.search["families"])
+        seeds = campaign.exp.seeds
+        self.calibration_seeds = self._filter_seeds(seeds[campaign.profile])
+        self.validation_seeds = self._filter_seeds(seeds.get(f"{campaign.profile}_validation", ()))
+
+    def planned_specs(self) -> list[RunSpec]:
+        # Families that depend on another family's winner are counted with its base point.
+        specs = []
+        for fam in self.families:
+            specs.extend(self.c.plan(self._candidates(fam, winners={}), seeds=self.calibration_seeds, phase="calibration"))
+
+        return specs
+
+    def run(self) -> dict:
+        c = self.c
+        winners: dict[str, dict] = {}
+        candidates: list[dict] = []
+        all_specs: list[RunSpec] = []
+        results: list[dict] = []
+
+        # Calibration: independent families first, dependent families after their source.
+        for stage in (False, True):
+            for fam in self.families:
+                if bool(fam.get("after")) != stage:
+                    continue
+
+                methods = self._candidates(fam, winners)
+                specs = c.plan(methods, seeds=self.calibration_seeds, phase="calibration")
+                all_specs.extend(specs)
+                c._write_manifest(all_specs)
+                results.extend(c.execute(specs))
+                rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
+                fam_candidates = self._score(fam, methods, rows)
+                candidates.extend(fam_candidates)
+                winners[fam["id"]] = self._select(fam_candidates)
+
+        # Validation of each family winner on the validation seeds.
+        validation_specs = []
+        for fam in self.families:
+            win = winners[fam["id"]]
+            method = replace(win["method"], method_id=f"{fam['id']}#selected")
+            validation_specs.extend(c.plan([method], seeds=self.validation_seeds, phase="validation"))
+
+        all_specs.extend(validation_specs)
+        c._write_manifest(all_specs, extra={"selection_rule": HyperparameterSearch.__doc__})
+        results.extend(c.execute(validation_specs))
+        validation_rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in validation_specs])
+
+        # Tables, report and the frozen protocol file.
+        info = summarize_series(c.dir)
+        self._write_outputs(candidates, winners, validation_rows, [s.run_id(c.ctx, c.source) for s in all_specs if s.phase == "calibration"])
+        return c._finish(results, info)
+
+    def _filter_seeds(self, seeds) -> list[int]:
+        f = self.c.filters["seeds"]
+        return [s for s in seeds if not f or s in f]
+
+    def _candidates(self, fam: dict, winners: dict) -> list[MethodConfig]:
+        base = self.c.ctx.protocols.method(fam["base"])
+        grid = fam.get(f"{self.c.profile}_grid") or fam["grid"]
+
+        # Inherit the winning values of the family this one starts from.
+        params = copy.deepcopy(base.params)
+        for dst, src in (fam.get("inherit") or {}).items():
+            source = winners.get(fam.get("after"))
+            if source is not None:
+                _set_path(params, dst, _get_path(source["method"].params, src))
+
+        # Full grid, or a seeded subset of it plus the fixed must-run points.
+        keys = list(grid)
+        points = [dict(zip(keys, values)) for values in itertools.product(*(grid[k] for k in keys))]
+        budget = fam.get("budget")
+        if budget is not None and budget < len(points):
+            rng = np.random.default_rng(int(fam.get("budget_seed", 0)))
+            pick = sorted(rng.choice(len(points), size=int(budget), replace=False).tolist())
+            points = [points[i] for i in pick]
+
+        for extra in fam.get("include") or []:
+            if extra not in points:
+                points.append(dict(extra))
+
+        methods = []
+        for k, point in enumerate(points):
+            p = copy.deepcopy(params)
+            for path, value in point.items():
+                _set_path(p, path, value)
+
+            description = ", ".join(f"{path}={value}" for path, value in point.items())
+            methods.append(MethodConfig(f"{fam['id']}#{k:03d}", base.protocol, "candidate", p, description, False))
+
+        return methods
+
+    def _score(self, fam: dict, methods: list[MethodConfig], rows: list[dict]) -> list[dict]:
+        out = []
+        for method in methods:
+            mine = [r for r in rows if r.get("method") == method.method_id]
+            per_scenario = {}
+            for scenario in sorted({r["scenario"] for r in mine}):
+                sc_rows = [r for r in mine if r["scenario"] == scenario]
+                ok = [r for r in sc_rows if r.get("status") == "ok"]
+                per_scenario[scenario] = {
+                    "complete": len(ok) == len(sc_rows) and len(ok) > 0,
+                    "violation": _mean_of(ok, self.constraint),
+                    "objective": _mean_of(ok, self.objective),
+                    **{metric: _mean_of(ok, metric) for metric in self.report_constraints},
+                    "pdr": _mean_of(ok, "pdr"),
+                    "delay_mean_ms": _mean_of(ok, "delay_mean_ms"),
+                    "goodput_bps": _mean_of(ok, "goodput_bps"),
+                }
+
+            violations = [v["violation"] for v in per_scenario.values()]
+            feasible = bool(per_scenario) and all(v["complete"] and v["violation"] is not None and v["violation"] <= self.delta for v in per_scenario.values())
+            objectives = [v["objective"] for v in per_scenario.values() if v["objective"] is not None]
+            out.append({
+                "family": fam["id"],
+                "candidate": method.method_id,
+                "method": method,
+                "varied": method.description,
+                "feasible": feasible,
+                "objective_mean": float(np.mean(objectives)) if objectives else None,
+                "worst_violation": max((v for v in violations if v is not None), default=None),
+                "per_scenario": per_scenario,
+            })
+
+        return out
+
+    def _select(self, candidates: list[dict]) -> dict:
+        feasible = [c for c in candidates if c["feasible"] and c["objective_mean"] is not None]
+        if feasible:
+            best = min(feasible, key=lambda c: c["objective_mean"])
+            return {**best, "selection_status": "FEASIBLE"}
+
+        scored = [c for c in candidates if c["worst_violation"] is not None]
+        best = min(scored, key=lambda c: c["worst_violation"]) if scored else candidates[0]
+        return {**best, "selection_status": "NO_FEASIBLE_CONFIG"}
+
+    def _write_outputs(self, candidates: list[dict], winners: dict, validation_rows: list[dict], calibration_ids: list[str]) -> None:
+        c = self.c
+        rows = []
+        for cand in candidates:
+            for scenario, v in cand["per_scenario"].items():
+                rows.append({
+                    "family": cand["family"],
+                    "candidate": cand["candidate"],
+                    "varied": cand["varied"],
+                    "scenario": scenario,
+                    f"{self.constraint}_mean": v["violation"],
+                    f"{self.objective}_mean": v["objective"],
+                    **{f"{m}_mean": v[m] for m in self.report_constraints},
+                    "pdr_mean": v["pdr"],
+                    "delay_mean_ms_mean": v["delay_mean_ms"],
+                    "goodput_bps_mean": v["goodput_bps"],
+                    "runs_complete": v["complete"],
+                    "feasible_overall": cand["feasible"],
+                    "objective_over_scenarios": cand["objective_mean"],
+                    "worst_violation": cand["worst_violation"],
+                })
+
+        write_csv(c.dir / "hyperparameter_candidates.csv", rows)
+        write_csv(c.dir / "feasible_candidates.csv", [r for r in rows if r["feasible_overall"]])
+
+        # frozen_protocols.yaml: the base file with every family's winner and untuned copies.
+        with open(c.ctx.protocols_path, encoding="utf-8") as fh:
+            base = yaml.safe_load(fh)
+
+        base.pop("frozen_metadata", None)
+        methods = base["methods"]
+        for fam in self.families:
+            win = winners[fam["id"]]
+            target = fam.get("freeze_as", fam["base"])
+            methods[f"{target}_untuned"] = {**copy.deepcopy(methods[target]), "status": "untuned_reference", "tuned": False}
+            methods[target] = {
+                "protocol": win["method"].protocol,
+                "status": methods[target].get("status", "baseline"),
+                "description": methods[target].get("description", ""),
+                "params": to_jsonable(win["method"].params),
+                "tuned": True,
+            }
+
+        base["frozen_metadata"] = {
+            "source_hash": c.source,
+            "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "profile": c.profile,
+            "calibration_set_hash": stable_hash(sorted(calibration_ids)),
+            "calibration_seeds": self.calibration_seeds,
+            "validation_seeds": self.validation_seeds,
+            "objective": self.objective,
+            "constraint": f"mean over seeds of {self.constraint} <= {self.delta} in every calibration scenario",
+            "selection": {fam["id"]: {"candidate": winners[fam["id"]]["candidate"], "status": winners[fam["id"]]["selection_status"],
+                                       "varied": winners[fam["id"]]["varied"]} for fam in self.families},
+            "untuned_smoke": c.profile != "full",
+        }
+        with open(c.dir / "frozen_protocols.yaml", "w", encoding="utf-8") as fh:
+            yaml.safe_dump(base, fh, sort_keys=False, allow_unicode=True)
+
+        self._write_report(candidates, winners, validation_rows)
+
+    def _write_report(self, candidates: list[dict], winners: dict, validation_rows: list[dict]) -> None:
+        c = self.c
+        lines = [
+            f"# Exp6 — подбор гиперпараметров ({c.profile})",
+            "",
+            f"Критерий: минимум `{self.objective}` (среднее по калибровочным сценариям), ограничение: "
+            f"среднее по seed `{self.constraint}` ≤ {self.delta} в каждом калибровочном сценарии.",
+            f"Калибровочные seed: {self.calibration_seeds}; валидационные seed: {self.validation_seeds}.",
+            "",
+        ]
+        if c.profile != "full":
+            lines += ["**Профиль smoke: укороченные прогоны, параметры не считаются оптимизированными.**", ""]
+
+        for fam in self.families:
+            win = winners[fam["id"]]
+            fam_cands = [x for x in candidates if x["family"] == fam["id"]]
+            feasible = [x for x in fam_cands if x["feasible"]]
+            lines += [
+                f"## {fam['id']} (база {fam['base']})",
+                "",
+                f"Кандидатов: {len(fam_cands)}, допустимых: {len(feasible)}. Статус выбора: **{win['selection_status']}**.",
+                f"Выбран `{win['candidate']}`: {win['varied']}; среднее {self.objective} = {_fmt(win['objective_mean'])}, "
+                f"худшее нарушение = {_fmt(win['worst_violation'])}.",
+                "",
+                "| кандидат | параметры | допустим | среднее R_ctrl, bit/s | худшее нарушение |",
+                "|---|---|---|---:|---:|",
+            ]
+            for x in sorted(fam_cands, key=lambda x: (not x["feasible"], x["objective_mean"] if x["objective_mean"] is not None else math.inf)):
+                lines.append(f"| {x['candidate']} | {x['varied']} | {'да' if x['feasible'] else 'нет'} | {_fmt(x['objective_mean'])} | {_fmt(x['worst_violation'])} |")
+
+            mine = [r for r in validation_rows if r.get("method") == f"{fam['id']}#selected"]
+            if mine:
+                lines += ["", "Валидация выбранной конфигурации (среднее по seed):", "", "| сценарий | нарушение | R_ctrl, bit/s | PDR |", "|---|---:|---:|---:|"]
+                for scenario in sorted({r["scenario"] for r in mine}):
+                    sc = [r for r in mine if r["scenario"] == scenario and r.get("status") == "ok"]
+                    lines.append(f"| {scenario} | {_fmt(_mean_of(sc, self.constraint))} | {_fmt(_mean_of(sc, self.objective))} | {_fmt(_mean_of(sc, 'pdr'))} |")
+
+            lines.append("")
+
+        lines += self._adaptive_vs_fixed(candidates, winners)
+        (c.dir / "selection_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _adaptive_vs_fixed(self, candidates: list[dict], winners: dict) -> list[str]:
+        # Ablations and fixed-equivalence of the adaptive family, as computed.
+        adaptive = [fam for fam in self.families if fam.get("after")]
+        lines = []
+        for fam in adaptive:
+            src = winners.get(fam["after"])
+            mine = [x for x in candidates if x["family"] == fam["id"]]
+            if src is None or not mine:
+                continue
+
+            lines += [f"## {fam['id']} против {fam['after']}", "",
+                      f"Лучший фиксированный: {src['candidate']} ({src['varied']}), R_ctrl = {_fmt(src['objective_mean'])}, нарушение = {_fmt(src['worst_violation'])}.", "",
+                      "| кандидат | параметры | R_ctrl, bit/s | худшее нарушение |", "|---|---|---:|---:|"]
+            for x in mine:
+                lines.append(f"| {x['candidate']} | {x['varied']} | {_fmt(x['objective_mean'])} | {_fmt(x['worst_violation'])} |")
+
+            lines.append("")
+
+        return lines
+
+
+def summarize_series(series_dir: Path) -> dict:
+    """Rebuild runs/aggregate/control/events/timeseries tables and summary.md of one series."""
+    manifest = read_json(series_dir / "manifest.json")
+    planned = manifest["runs"]
+    ids = [r["run_id"] for r in planned]
+    rows = _load_rows(series_dir, ids)
+    found = {r["run_id"] for r in rows}
+
+    # Planned runs without output are listed as missing, never silently dropped.
+    for r in planned:
+        if r["run_id"] not in found:
+            rows.append({"run_id": r["run_id"], "status": "missing", "scenario": r["scenario"], "n": r["n"], "method": r["method"], "seed": r["seed"], "phase": r["phase"]})
+
+    metric_keys = _metric_columns(rows)
+    columns = [c for c in ID_COLUMNS] + metric_keys
+    write_csv(series_dir / "runs.csv", rows, columns)
+
+    # Aggregates over seeds per (phase, scenario, N, method, protocol config).
+    groups = ["phase", "scenario", "series", "level", "n", "method", "protocol_config_id"]
+    numeric = [k for k in metric_keys if any(isinstance(r.get(k), (int, float)) and not isinstance(r.get(k), bool) for r in rows)]
+    agg = aggregate(rows, groups, numeric)
+    write_csv(series_dir / "aggregate.csv", agg)
+
+    # Per-run detail tables concatenated with the run identity.
+    for name, target in (("control.csv", "control_breakdown.csv"), ("events.csv", "events.csv"), ("timeseries.csv", "metrics_timeseries.csv")):
+        merged = []
+        for row in rows:
+            path = series_dir / "runs" / row["run_id"] / name
+            if row.get("status") == "ok" and path.exists():
+                ident = {"run_id": row["run_id"], "scenario": row.get("scenario"), "n": row.get("n"), "method": row.get("method"), "seed": row.get("seed")}
+                merged.extend({**ident, **r} for r in read_csv(path))
+
+        write_csv(series_dir / target, merged)
+
+    superseded = sorted({p.name for p in (series_dir / "runs").glob("*")} - set(ids)) if (series_dir / "runs").exists() else []
+    _write_summary(series_dir, manifest, rows, agg, superseded)
+    return {
+        "planned": len(planned),
+        "ok": sum(1 for r in rows if r.get("status") == "ok"),
+        "failed": sum(1 for r in rows if r.get("status") == "failed"),
+        "missing": sum(1 for r in rows if r.get("status") == "missing"),
+    }
+
+
+def screening_checks(row: dict) -> tuple[list[str], list[str]]:
+    """Exp1 invariants: FAIL reasons and WARN notes of one run."""
+    fails, warns = [], []
+    if row.get("status") != "ok":
+        return [f"status={row.get('status')}: {row.get('error')}"], warns
+
+    if not row.get("conservation_ok"):
+        fails.append("packet conservation violated")
+
+    if (row.get("stretch_below_one_count") or 0) > 0:
+        fails.append(f"stretch < 1 on {row['stretch_below_one_count']} samples")
+
+    if not row.get("generated"):
+        fails.append("no packets generated in the measurement window")
+
+    if not row.get("stretch_samples"):
+        fails.append("no stretch samples")
+
+    no_failures = not (row.get("isl_failure_intervals") or row.get("sat_failure_intervals"))
+    if no_failures and row.get("pdr") is not None and row["pdr"] < 0.95:
+        warns.append(f"PDR {row['pdr']:.3f} < 0.95 without failures")
+
+    if row.get("generated") and (row.get("unfinished") or 0) > 0.01 * row["generated"]:
+        warns.append(f"{row['unfinished']} unfinished packets after drain")
+
+    if row.get("protocol") not in ("predictive_spf", "oracle") and not row.get("control_traffic_bps"):
+        warns.append("no control traffic for a flooding method")
+
+    return fails, warns
+
+
+def write_csv(path: Path, rows: list[dict], columns: list[str] | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if columns is None:
+        columns = []
+        for row in rows:
+            for key in row:
+                if key not in columns:
+                    columns.append(key)
+
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(columns)
+        for row in rows:
+            writer.writerow([_csv_value(row.get(c)) for c in columns])
+
+
+def read_csv(path: Path) -> list[dict]:
+    with open(path, newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def _worker(paths: dict, spec: RunSpec, run_id: str, out_dir: str, out_root: str) -> dict:
+    ctx = _WORKER_CONTEXTS.get((paths["configs"], paths["protocols"]))
+    if ctx is None:
+        ctx = _WORKER_CONTEXTS[(paths["configs"], paths["protocols"])] = Context(Path(paths["configs"]), Path(paths["protocols"]))
+
+    return _execute_run(ctx, spec, run_id, Path(out_dir), Path(out_root))
+
+
+_WORKER_CONTEXTS: dict = {}
+
+
+def _execute_run(ctx: Context, spec: RunSpec, run_id: str, series_dir: Path, out_root: Path) -> dict:
+    run_dir = series_dir / "runs" / run_id
+    log_path = series_dir / "logs" / f"{run_id}.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    with open(log_path, "w", encoding="utf-8") as log:
+        log.write(f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} start {run_id}\n")
+
+        # Run, and on any exception keep the traceback and a failed status.
+        try:
+            out = run_single(ctx, spec)
+        except Exception as exc:
+            log.write(traceback.format_exc())
+            row = _identity_row(spec, None, None, None)
+            row.update({"run_id": run_id, "status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+            write_json(run_dir / "metrics.json", {"row": row, "na_reasons": {}})
+            write_json(run_dir / "status.json", {"status": "failed", "error": row["error"], "wall_s": time.perf_counter() - started})
+            return {"run_id": run_id, "status": "failed"}
+
+        # Per-run outputs and the tape summary.
+        row = out["row"]
+        row["run_id"] = run_id
+        row["status"] = "ok"
+        tape = out["tape"]
+        tape.save(out_root / "tapes")
+        inf_metrics = [k for k, v in row.items() if isinstance(v, float) and math.isinf(v)]
+        write_json(run_dir / "metrics.json", {"row": row, "inf_metrics": inf_metrics, "na_reasons": out["na_reasons"], "tape": tape.summary()})
+        write_csv(run_dir / "control.csv", out["control_rows"])
+        write_csv(run_dir / "events.csv", out["event_rows"])
+        write_csv(run_dir / "timeseries.csv", out["timeseries_rows"])
+        write_json(run_dir / "status.json", {"status": "ok", "wall_s": time.perf_counter() - started, "events": row.get("events_processed")})
+        log.write(f"ok wall={time.perf_counter() - started:.1f}s events={row.get('events_processed')}\n")
+
+    return {"run_id": run_id, "status": "ok"}
+
+
+def _identity_row(spec: RunSpec, tape: EventTape | None, windows, period_s) -> dict:
+    sc = spec.scenario
+    row = {
+        "experiment": spec.experiment,
+        "profile": spec.profile,
+        "phase": spec.phase,
+        "scenario": sc.id,
+        "series": sc.series,
+        "level": sc.level,
+        "n": sc.n,
+        "method": spec.method.method_id,
+        "protocol": spec.method.protocol,
+        "method_status": spec.method.status,
+        "tuned": spec.method.tuned,
+        "protocol_config_id": stable_hash({"protocol": spec.method.protocol, "params": spec.method.params})[:10],
+        "seed": spec.seed,
+        "radio": sc.radio,
+        "dynamic": sc.dynamic,
+        "rho": sc.rho,
+        "burst_multiplier": sc.burst_multiplier,
+        "traffic_profile": sc.traffic_profile,
+        "interference_ratio": sc.interference_ratio,
+        "background_interference_ratio": sc.background_interference_ratio,
+        "interference_rate_per_orbit": sc.interference_rate_per_orbit,
+        "isl_failure_rate_per_orbit": sc.isl_failure_rate_per_orbit,
+        "sat_failure_rate_per_orbit": sc.sat_failure_rate_per_orbit,
+        "orbit_error_rad": sc.orbit_error_rad,
+        "buffer_bytes": sc.buffer_bytes,
+        "orbital_period_s": period_s,
+    }
+    if tape is not None:
+        row.update({
+            "tape_hash": tape.tape_hash,
+            "rho": tape.meta["rho"],
+            "lambda_node_pkt_s": tape.meta["lambda_node_pkt_s"],
+            "tape_offered_load_bps": tape.meta["offered_load_bps"],
+            "isl_failure_intervals": int(len(tape.isl_failures)),
+            "sat_failure_intervals": int(len(tape.sat_failures)),
+            "interference_episodes": int(len(tape.interference)),
+        })
+
+    if windows is not None:
+        row.update({"warmup_s": windows[0], "measure_s": windows[1], "drain_s": windows[2]})
+
+    return row
+
+
+def _load_rows(series_dir: Path, ids: list[str]) -> list[dict]:
+    rows = []
+    for run_id in ids:
+        path = series_dir / "runs" / run_id / "metrics.json"
+        if not path.exists():
+            continue
+
+        data = read_json(path)
+        row = data["row"]
+        for key in data.get("inf_metrics", ()):
+            row[key] = math.inf
+
+        rows.append(row)
+
+    return rows
+
+
+def _metric_columns(rows: list[dict]) -> list[str]:
+    seen = []
+    for row in rows:
+        for key in row:
+            if key not in ID_COLUMNS and key not in seen:
+                seen.append(key)
+
+    primary = [k for k in PRIMARY_METRICS if k in seen]
+    return primary + [k for k in seen if k not in primary]
+
+
+def _write_summary(series_dir: Path, manifest: dict, rows: list[dict], agg: list[dict], superseded: list[str]) -> None:
+    lines = [
+        f"# {manifest['experiment']} — {manifest['profile']}",
+        "",
+        f"Этап: {manifest.get('stage', '')}. {manifest.get('description', '')}",
+        "",
+        f"Прогонов запланировано: {len(manifest['runs'])}; ok: {sum(1 for r in rows if r.get('status') == 'ok')}; "
+        f"failed: {sum(1 for r in rows if r.get('status') == 'failed')}; missing: {sum(1 for r in rows if r.get('status') == 'missing')}.",
+        "Окна: warm-up / измерение / drain — см. столбцы warmup_s, measure_s, drain_s в runs.csv.",
+    ]
+    if manifest.get("untuned"):
+        lines.append("**Параметры методов не оптимизированы (нет frozen_protocols.yaml): строки помечены `_untuned`.**")
+
+    if superseded:
+        lines.append(f"Каталогов прогонов вне текущего манифеста (другая версия кода/конфига): {len(superseded)}; они не входят в таблицы.")
+
+    if manifest["profile"] != "full":
+        lines.append("**Профиль smoke: укороченные окна, числа служат только проверкой работоспособности.**")
+
+    lines.append("")
+
+    # Screening verdict for Exp1, from the invariants of every run.
+    if manifest["experiment"] == "exp1":
+        verdicts = []
+        for row in rows:
+            fails, warns = screening_checks(row)
+            verdicts.append((row, fails, warns))
+
+        overall = "FAIL" if any(f for _, f, _ in verdicts) else "PASS"
+        lines += [f"## Скрининг: **{overall}**", "", "| сценарий | метод | вердикт | причины / замечания |", "|---|---|---|---|"]
+        for row, fails, warns in verdicts:
+            verdict = "FAIL" if fails else ("WARN" if warns else "PASS")
+            lines.append(f"| {row.get('scenario')} | {row.get('method')} | {verdict} | {'; '.join(fails + warns)} |")
+
+        lines.append("")
+
+    # Main metrics per scenario: stretch, PDR, delay, then control traffic and overhead.
+    shown = ["stretch_violation_eps0.1", "stretch_mean", "stretch_p95", "pdr", "delay_mean_ms", "delay_p95_ms",
+             "control_traffic_bps", "control_overhead_ratio", "goodput_bps", "topology_jaccard_mean", "convergence100_mean_s"]
+    for (phase, scenario), members in _group(agg, ("phase", "scenario")):
+        lines += [f"## {scenario} ({phase})", "", "| метод | прогонов | " + " | ".join(shown) + " |", "|---|---:|" + "---:|" * len(shown)]
+        for a in members:
+            cells = []
+            for m in shown:
+                value = a.get(f"{m}__mean")
+                inf_runs = a.get(f"{m}__inf_runs")
+                cells.append(f"{_fmt(value)}" + (f" ({inf_runs} inf)" if inf_runs else ""))
+
+            lines.append(f"| {a['method']} | {a['runs_completed']}/{a['runs_planned']} | " + " | ".join(cells) + " |")
+
+        lines.append("")
+
+    lines += ["Все метрики и знаменатели — в runs.csv и aggregate.csv; NA означает неприменимость, причина в runs/<run_id>/metrics.json (na_reasons).", ""]
+    (series_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def _group(rows: list[dict], keys: tuple) -> list:
+    groups: dict = {}
+    for row in rows:
+        groups.setdefault(tuple(row.get(k) for k in keys), []).append(row)
+
+    return sorted(groups.items(), key=lambda kv: tuple(str(x) for x in kv[0]))
+
+
+def _update_campaign_manifest(out_root: Path, name: str, profile: str, info: dict) -> None:
+    path = out_root / "campaign_manifest.json"
+    data = read_json(path) if path.exists() else {"experiments": {}}
+    entry = data["experiments"].setdefault(name, {}).setdefault(profile, {})
+    entry.update(info)
+    entry["updated_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    data["source_hash"] = source_hash()
+    write_json(path, data)
+
+
+def _validate_size(constellation: Constellation, radio: RadioModel, sim_cfg: SimConfig, profile: str) -> tuple[dict, list[dict], list[str]]:
+    spec = constellation.spec
+    graph = PotentialGraph.from_constellation(constellation)
+    geometry = OrbitalGeometry(graph, constellation, radio, constellation.propagator(), True)
+    period = constellation.period_s
+    problems = []
+
+    # Terminal rule: every (satellite, terminal) carries at most one candidate ISL.
+    usage = constellation.terminal_usage()
+    terminal_violations = int((usage > 1).sum())
+    if terminal_violations:
+        problems.append(f"{terminal_violations} terminal over-assignments")
+
+    # Sampling: one full period, coarser on the smoke profile.
+    samples = 12 if profile == "smoke" else int(math.ceil(period / 10.0))
+    times = np.linspace(0.0, period * (0.1 if profile == "smoke" else 1.0), samples, endpoint=False)
+    data_bits = data_packet_bits(sim_cfg.payload_bytes, sim_cfg.framing_profile)
+    forecast = Forecast(graph, geometry, radio, 1.0, data_bits, radio.cfg.processing_delay_s)
+    truth = TrueNetwork(graph, geometry, radio, 1.0)
+    propagator = constellation.propagator()
+    radius = EARTH_RADIUS_M + spec.altitude_m
+
+    rows = []
+    prev_up = None
+    transitions = 0
+    contact_start = {}
+    contacts = []
+    distances, snrs, rates = [], [], []
+    los_violations = nan_count = negative = mismatch = 0
+    max_radius_err = 0.0
+    connected_samples = 0
+    for t in times:
+        snap = geometry.snapshot(float(t))
+        up = snap.geometric_ok & radio.snr_ok(snap.snr_clear)
+        capacity = radio.capacity(snap.snr_clear)
+
+        # Hard errors: LOS on a live edge, NaN, non-positive delay or rate.
+        los_violations += int((up & (snap.min_ray_distance < EARTH_RADIUS_M)).sum())
+        nan_count += int(np.isnan(snap.distance).sum() + np.isnan(snap.snr_clear).sum())
+        w = link_weight(snap.distance, capacity, data_bits, 0.0, radio.cfg.processing_delay_s)
+        negative += int(((w <= 0) & up).sum() + ((capacity < 0)).sum())
+        max_radius_err = max(max_radius_err, float(np.abs(np.linalg.norm(propagator.positions(float(t)), axis=1) - radius).max()))
+
+        # Forecast equals truth without perturbations.
+        forecast.advance(float(t))
+        truth.update_geometry(float(t))
+        mismatch += sum(1 for a, b in zip(forecast.available, truth.up) if a != b)
+
+        # Contacts and planned switches per physical link.
+        link_up = up[0::2] & up[1::2]
+        if prev_up is not None:
+            flips = np.flatnonzero(link_up != prev_up)
+            transitions += flips.size
+            for link in flips.tolist():
+                if link_up[link]:
+                    contact_start[link] = t
+                    continue
+
+                # Contacts already open at the first sample are left-censored.
+                start = contact_start.pop(link, None)
+                if start is not None:
+                    contacts.append(t - start)
+        else:
+            contact_start = {link: None for link in np.flatnonzero(link_up).tolist()}
+
+        prev_up = link_up
+        stats = graph_statistics(graph.n, up.tolist(), graph, max_sources=32 if graph.n > 128 else None)
+        connected_samples += int(stats["fully_connected"])
+        distances.extend(snap.distance[up].tolist())
+        snrs.extend((10 * np.log10(np.maximum(snap.snr_clear[up], 1e-30))).tolist())
+        rates.extend(capacity[up].tolist())
+        rows.append({"n": spec.n, "t_s": round(float(t), 3), **{k: v for k, v in stats.items() if k not in ("degree_hist", "path_definition")},
+                     **{f"degree_{k}": v for k, v in stats["degree_hist"].items()}})
+
+    if los_violations:
+        problems.append(f"{los_violations} LOS violations on live edges")
+
+    if nan_count:
+        problems.append(f"{nan_count} NaN values in geometry/radio")
+
+    if negative:
+        problems.append(f"{negative} non-positive delays or negative rates")
+
+    if mismatch:
+        problems.append(f"forecast and truth differ on {mismatch} edge-samples without perturbations")
+
+    summary = {
+        "n": spec.n,
+        "planes": spec.planes,
+        "sats_per_plane": spec.sats_per_plane,
+        "phasing": spec.phasing,
+        "altitude_km": spec.altitude_m / 1e3,
+        "inclination_deg": spec.inclination_deg,
+        "interplane_max_abs_lat_deg": spec.interplane_max_abs_lat_deg,
+        "orbital_period_s": period,
+        "samples": len(times),
+        "sampled_span_s": float(times[-1]) if len(times) else 0.0,
+        "candidate_physical_links": graph.num_links,
+        "candidate_directed_edges": graph.num_edges,
+        "terminal_violations": terminal_violations,
+        "los_violations": los_violations,
+        "nan_values": nan_count,
+        "nonpositive_delay_or_negative_rate": negative,
+        "forecast_truth_mismatch": mismatch,
+        "position_radius_error_m_max": max_radius_err,
+        "degree_mean_avg": float(np.mean([r["degree_mean"] for r in rows])),
+        "degree_min_min": int(min(r["degree_min"] for r in rows)),
+        "degree_max_max": int(max(r["degree_max"] for r in rows)),
+        "physical_links_up_mean": float(np.mean([r["physical_links_up"] for r in rows])),
+        "directed_edges_up_mean": float(np.mean([r["directed_edges_up"] for r in rows])),
+        "weak_components_max": int(max(r["weak_components"] for r in rows)),
+        "strong_components_max": int(max(r["strong_components"] for r in rows)),
+        "largest_strong_fraction_min": float(min(r["largest_strong_fraction"] for r in rows)),
+        "isolated_fraction_max": float(max(r["isolated_fraction"] for r in rows)),
+        "reachable_pair_fraction_min": float(min(r["reachable_pair_fraction"] for r in rows)),
+        "fully_connected_time_fraction": connected_samples / len(times),
+        "diameter_hops_max": int(max(r["diameter_hops_largest_scc"] for r in rows)),
+        "mean_hops_avg": float(np.mean([r["mean_hops_largest_scc"] for r in rows if r["mean_hops_largest_scc"] is not None])),
+        "path_stats_sampled": any(r["path_stats_sampled"] for r in rows),
+        "range_km_min": min(distances) / 1e3 if distances else None,
+        "range_km_median": float(np.median(distances)) / 1e3 if distances else None,
+        "range_km_max": max(distances) / 1e3 if distances else None,
+        "snr_db_min": min(snrs) if snrs else None,
+        "snr_db_median": float(np.median(snrs)) if snrs else None,
+        "rate_mbps_min": min(rates) / 1e6 if rates else None,
+        "rate_mbps_median": float(np.median(rates)) / 1e6 if rates else None,
+        "link_transitions_in_span": transitions,
+        "planned_switches_per_period": transitions * period / max(float(times[-1]), 1e-9) if len(times) > 1 else None,
+        "contact_duration_s_mean": float(np.mean(contacts)) if contacts else None,
+        "contacts_completed": len(contacts),
+        "status": "FAIL" if problems else "PASS",
+    }
+    return summary, rows, problems
+
+
+def _write_validation_report(path: Path, summaries: list[dict], failures: list[str], status: str, profile: str) -> None:
+    lines = [
+        f"# Диагностика группировок ({profile}): **{status}**",
+        "",
+        "Синтетические круговые орбиты Walker-delta, замкнутая форма Кеплера в ECI (не TLE/SGP4).",
+        "Физические параметры синтетические, не Starlink/OneWeb. Определение путей: направленные",
+        "переходы внутри крупнейшей сильно связной компоненты (при N>128 — выборка 32 источников).",
+        "",
+        "| N | схема | период, с | ср. степень | мин. степень | связн. время | достиж. пары (мин) | диаметр | ср. путь | дальность, км (мед.) | SNR, дБ (мин) | скорость, Мбит/с (мед.) | переключ./период | статус |",
+        "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for s in summaries:
+        lines.append(
+            f"| {s['n']} | {s['planes']}x{s['sats_per_plane']} F{s['phasing']} | {s['orbital_period_s']:.0f} | {s['degree_mean_avg']:.2f} | "
+            f"{s['degree_min_min']} | {s['fully_connected_time_fraction']:.3f} | {s['reachable_pair_fraction_min']:.3f} | {s['diameter_hops_max']} | "
+            f"{s['mean_hops_avg']:.2f} | {_fmt(s['range_km_median'])} | {_fmt(s['snr_db_min'])} | {_fmt(s['rate_mbps_median'])} | "
+            f"{_fmt(s['planned_switches_per_period'])} | {s['status']} |"
+        )
+
+    lines += ["", "## Ошибки", ""]
+    lines += [f"- {f}" for f in failures] or ["- нет: LOS, терминалы, NaN, знак задержек/скоростей и совпадение прогноза с истиной в норме."]
+    lines += ["", "Подробные ряды — topology_timeseries.csv, сводка — constellations.csv.", ""]
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _mean_of(rows: list[dict], key: str) -> float | None:
+    values = [r.get(key) for r in rows]
+    values = [float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return float(np.mean(values)) if values else None
+
+
+def _get_path(obj: dict, path: str):
+    for part in path.split("."):
+        obj = obj[part]
+
+    return obj
+
+
+def _set_path(obj: dict, path: str, value) -> None:
+    parts = path.split(".")
+    for part in parts[:-1]:
+        obj = obj.setdefault(part, {})
+
+    obj[parts[-1]] = value
+
+
+def _csv_value(value):
+    if value is None:
+        return "NA"
+
+    if isinstance(value, bool):
+        return "true" if value else "false"
+
+    if isinstance(value, float):
+        if math.isinf(value):
+            return "inf" if value > 0 else "-inf"
+
+        if math.isnan(value):
+            return "NA"
+
+        return f"{value:.6g}"
+
+    if isinstance(value, (dict, list, tuple)):
+        return str(value)
+
+    return value
+
+
+def _fmt(value) -> str:
+    if value is None:
+        return "NA"
+
+    if isinstance(value, float):
+        if math.isinf(value):
+            return "inf"
+
+        return f"{value:.4g}"
+
+    return str(value)

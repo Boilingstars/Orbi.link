@@ -1,0 +1,8 @@
+# Disjoint seed ranges per stage. Campaigns refuse experiment seeds outside their range.
+# Screening runs are excluded from statistics.
+screening: [0, 0]
+pilot: [10, 12]
+calibration: [100, 104]
+validation: [150, 154]
+final: [200, 204]
+sensitivity: [200, 204]

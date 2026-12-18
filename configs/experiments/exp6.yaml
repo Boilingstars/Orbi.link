@@ -1,0 +1,90 @@
+# Exp6 — hyperparameter search on calibration tapes, validation on separate seeds, freeze.
+# Objective R_ctrl = control_traffic_bps; constraint Pr{S > 1.1} <= 0.05 in every
+# calibration scenario (mean over calibration seeds). The rule is in
+# experiments.HyperparameterSearch and is fixed before any run. O2 starts from the best
+# O1 point (theta0 = theta, same T) and searches alpha, beta, gamma with a seeded budget
+# plus the three one-factor ablations and the fixed-equivalent point (0, 0, 0).
+name: exp6
+stage: calibration
+description: Подбор порога и периода Orbi.link и параметров B3/B5/B6 на калибровочных лентах, проверка на валидационных.
+requires_frozen: false
+methods: [O1, O2, B3_threshold, B3_periodic, B5, B6]
+seeds:
+  smoke: [100]
+  smoke_validation: [150]
+  full: [100, 101, 102, 103, 104]
+  full_validation: [150, 151, 152, 153, 154]
+profiles:
+  smoke: {warmup_s: 2.0, measure_s: 5.0, drain_s: 1.0, sizes: [48], levels: [moderate, failures]}
+  full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
+scenario_defaults:
+  radio: rf
+  burst_period_s: 10.0
+  isl_failure_duration_frac: 0.01
+series:
+  - id: calibration
+    sizes: [48, 96, 256]
+    levels:
+      - {id: moderate, rho: 0.3, burst_multiplier: 1.25, background_interference_ratio: 0.1}
+      - {id: high, rho: 0.7, burst_multiplier: 2.0, background_interference_ratio: 1.0}
+      - {id: failures, rho: 0.3, burst_multiplier: 1.25, background_interference_ratio: 0.1, isl_failure_rate_per_orbit: 1.0}
+search:
+  objective: control_traffic_bps
+  constraint_metric: stretch_violation_eps0.1
+  delta: 0.05
+  report_constraints: {stretch_violation_eps0.05: 0.05, stretch_violation_eps0.2: 0.05}
+  families:
+    - id: O1
+      base: O1
+      grid:
+        threshold.theta_s: [0.0, 0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03]
+        period_s: [0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0]
+      smoke_grid:
+        threshold.theta_s: [0.0003, 0.003]
+        period_s: [2.0, 10.0]
+    - id: B3_threshold
+      base: B3_threshold
+      grid:
+        weight_threshold_s: [0.0003, 0.001, 0.003, 0.01]
+        refresh_s: [10.0, 30.0]
+      smoke_grid:
+        weight_threshold_s: [0.001, 0.01]
+    - id: B3_periodic
+      base: B3_periodic
+      grid:
+        periodic_s: [1.0, 2.0, 5.0, 10.0, 30.0]
+      smoke_grid:
+        periodic_s: [2.0, 10.0]
+    - id: B5
+      base: B5
+      grid:
+        weight_threshold_s: [0.001, 0.003, 0.01]
+        weight_period_s: [2.0, 5.0, 10.0]
+      smoke_grid:
+        weight_threshold_s: [0.001, 0.01]
+    - id: B6
+      base: B6
+      grid:
+        weight_threshold_s: [0.001, 0.003, 0.01]
+        weight_hop_limit: [1, 2, 3]
+      smoke_grid:
+        weight_hop_limit: [1, 2]
+    - id: O2
+      base: O2
+      after: O1
+      inherit: {threshold.theta0_s: threshold.theta_s, period_s: period_s}
+      grid:
+        threshold.alpha: [0.0, 0.5, 1.0, 2.0]
+        threshold.beta: [0.0, 0.5, 1.0, 2.0]
+        threshold.gamma: [0.0, 0.5, 1.0, 2.0]
+      budget: 16
+      budget_seed: 6
+      include:
+        - {threshold.alpha: 0.0, threshold.beta: 0.0, threshold.gamma: 0.0}
+        - {threshold.alpha: 1.0, threshold.beta: 0.0, threshold.gamma: 0.0}
+        - {threshold.alpha: 0.0, threshold.beta: 1.0, threshold.gamma: 0.0}
+        - {threshold.alpha: 0.0, threshold.beta: 0.0, threshold.gamma: 1.0}
+      smoke_grid:
+        threshold.alpha: [0.0, 1.0]
+        threshold.beta: [0.0, 1.0]
+        threshold.gamma: [0.0, 1.0]

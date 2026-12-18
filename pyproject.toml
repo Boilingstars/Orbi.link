@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orbilink"
+version = "0.1.0"
+description = "Discrete-event RF-ISL routing simulator for LEO constellations"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+sgp4 = [
+    "sgp4>=2.23",
+]
+
+[project.scripts]
+orbilink = "orbilink.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit", "tests/integration", "tests/regression"]
+addopts = "-q"
+pythonpath = ["src", "tests"]
