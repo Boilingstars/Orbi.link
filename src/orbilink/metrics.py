@@ -25,6 +25,7 @@ from collections import defaultdict, deque
 
 import numpy as np
 
+from orbilink.events import Ev
 from orbilink.packets import LOSS_REASONS
 from orbilink.provenance import peak_rss_bytes
 from orbilink.routing.spf import shortest_paths
@@ -99,6 +100,8 @@ class MetricObserver:
 
         # Snapshot accumulators.
         self.stretch_finite: list[float] = []
+        self.installed_finite: list[float] = []
+        self.installed_inf = 0
         self.stretch_inf = 0
         self.stretch_not_found = 0
         self.stretch_invalid = 0
@@ -129,6 +132,7 @@ class MetricObserver:
         self.timeseries: list[dict] = []
         self._ts_last_control_bits = 0
         self._ts_last_t = 0.0
+        self._ts_bucket = -1
 
         # Event and convergence accounting.
         self.events: list[dict] = []
@@ -305,11 +309,23 @@ class MetricObserver:
             "phase": sim.phase(sim.t),
         })
 
+        # A scheduled failure of an element that is already down does not break service.
+        if starting and active:
+            self.total[f"{kind}_failure_on_active"] += 1
+
     def on_true_change(self, sim, e: int, up: bool, cause: str) -> None:
         in_window = self.warmup_end <= sim.t < self.measure_end
+        self._retire(sim)
+
+        # A planned switch closes a tracker whose target state is no longer the goal.
         if cause == CAUSE_GEOMETRY:
             if in_window:
                 self.planned_changes += 1
+
+            old = self.trackers.pop(e, None)
+            if old is not None:
+                old.close(sim.t, superseded=True)
+                self.finished_trackers.append(old)
 
             return
 
@@ -322,19 +338,26 @@ class MetricObserver:
             old.close(sim.t, superseded=True)
             self.finished_trackers.append(old)
 
-        if not in_window or len(self.trackers) >= self.convergence_max_active:
+        if not in_window:
             return
 
-        # A change no live sampled node can learn about (its owner is down) is not tracked.
-        nodes = self._reachable_sample(sim, sim.graph.tail[e])
+        if len(self.trackers) >= self.convergence_max_active:
+            self.count("convergence_skipped", 1, sim.t)
+            return
+
+        # Reachability over every live node; the observer sample is taken afterwards.
+        reachable, partitioned = self._component(sim, sim.graph.tail[e])
+        nodes = reachable & self.conv_sample
         if not nodes:
             self.count("convergence_without_observers", 1, sim.t)
             return
 
-        tracker = ConvergenceTracker(e, up, cause, sim.t, sim.graph.tail[e], nodes, sim.graph.n)
+        tracker = ConvergenceTracker(e, up, cause, sim.t, sim.graph.tail[e], nodes, partitioned)
         self.trackers[e] = tracker
         for k in tracker.nodes:
             tracker.update(k, self._matches(sim, k, e, up), sim.t)
+
+        self._retire(sim)
 
     def on_detect(self, sim, e: int, up: bool) -> None:
         tracker = self.trackers.get(e)
@@ -351,6 +374,8 @@ class MetricObserver:
             if tracker is not None and node in tracker.nodes:
                 tracker.update(node, self._matches(sim, node, e, tracker.up), sim.t)
 
+        self._retire(sim)
+
     def on_orbit_step(self, sim) -> None:
         self._sim = sim
         self.forecast_changes += len(sim.forecast.changed)
@@ -360,6 +385,8 @@ class MetricObserver:
         for e, tracker in list(self.trackers.items()):
             for k in tracker.nodes:
                 tracker.update(k, self._matches(sim, k, e, tracker.up), sim.t)
+
+        self._retire(sim)
 
     def snapshot(self, sim) -> None:
         self._sim = sim
@@ -397,6 +424,8 @@ class MetricObserver:
                     self.stretch_unreachable += 1
                     continue
 
+                # stretch_* scores a fresh SPF. The installed tree can lag behind it.
+                self._note_installed(proto, d, tail, true_tree.dist[d], w_list)
                 snap_samples += 1
                 if path is None:
                     self.stretch_not_found += 1
@@ -429,7 +458,7 @@ class MetricObserver:
 
         self._snapshot_accuracy(sim, w_list)
         self._snapshot_queues(sim)
-        self._timeseries_row(sim, snap_violations, snap_samples)
+        self._note_timeseries(sim, snap_violations, snap_samples)
 
     def finalize(self, sim) -> None:
         self._sim = sim
@@ -450,8 +479,11 @@ class MetricObserver:
 
         return (proto.estimate(e) is not None) == up
 
-    def _reachable_sample(self, sim, owner: int) -> set:
-        # Nodes alive and reachable from the owner over the true graph right now.
+    def _component(self, sim, owner: int) -> tuple[set, bool]:
+        """Live nodes reachable from the owner, and whether any live node is outside that set."""
+        if not sim.node_up[owner]:
+            return set(), True
+
         graph = sim.graph
         seen = {owner}
         queue = deque([owner])
@@ -459,11 +491,92 @@ class MetricObserver:
             u = queue.popleft()
             for e in graph.out_edges[u]:
                 v = graph.head[e]
-                if sim.truth.up[e] and v not in seen:
+                if sim.truth.up[e] and sim.node_up[v] and v not in seen:
                     seen.add(v)
                     queue.append(v)
 
-        return {k for k in seen if k in self.conv_sample and sim.node_up[k]}
+        live = sum(1 for up in sim.node_up if up)
+        return seen, len(seen) < live
+
+    def _retire(self, sim) -> None:
+        """Free a tracker once it has reached 100%, or when the measurement window ends."""
+        if sim.t >= self.measure_end:
+            for tracker in self.trackers.values():
+                tracker.close(self.measure_end, superseded=False)
+                self.finished_trackers.append(tracker)
+
+            self.trackers.clear()
+            return
+
+        for e, tracker in list(self.trackers.items()):
+            if tracker.times[1.0] is not None:
+                tracker.close(sim.t, superseded=False)
+                self.finished_trackers.append(tracker)
+                del self.trackers[e]
+
+    def _note_installed(self, proto, dst: int, tail: list, true_dist: float, w_list: list) -> None:
+        cached = proto._spf
+        if cached is None:
+            return
+
+        path = cached.path_edges(dst, tail)
+        if path is None:
+            self.installed_inf += 1
+            return
+
+        cost = 0.0
+        for e in path:
+            w = w_list[e]
+            if w is None:
+                self.installed_inf += 1
+                return
+
+            cost += w
+
+        self.installed_finite.append(max(cost / true_dist, 1.0))
+
+    def _note_timeseries(self, sim, violations: int, samples: int) -> None:
+        # Metric snapshots can be denser than the CSV series.
+        step = sim.cfg.timeseries_interval_s
+        bucket = int(math.floor((sim.t - self.warmup_end) / step + 1e-9))
+        if bucket == self._ts_bucket:
+            return
+
+        self._ts_bucket = bucket
+        self._timeseries_row(sim, violations, samples)
+
+    def _packets_in_system(self, sim) -> int:
+        """Cohort packets still queued, on the air, or in a future arrival."""
+        held = 0
+        for tx in sim.tx:
+            pkts = [tx.current] if tx.current is not None else []
+            pkts.extend(tx.fifo)
+            pkts.extend(tx.ctrl)
+            held += sum(1 for pkt in pkts if not pkt.is_control and pkt.cohort)
+
+        for event in sim.queue._heap:
+            kind, pkt = event[3], event[5]
+            if kind == Ev.ARRIVE and pkt is not None and not pkt.is_control and pkt.cohort:
+                held += 1
+
+        return held
+
+    def _physical_outages(self) -> list[float]:
+        """Durations of failures that hit an element while it was actually up."""
+        opened: dict = {}
+        durations = []
+        for event in self.events:
+            kind = event["row_type"]
+            if "_failure_" not in kind:
+                continue
+
+            key = (kind.split("_")[0], event["element"])
+            if kind.endswith("_start") and event["active_before"]:
+                opened[key] = event["t_s"]
+            elif kind.endswith("_end") and key in opened:
+                durations.append(event["t_s"] - opened.pop(key))
+
+        return durations
 
     def _snapshot_accuracy(self, sim, w_list: list) -> None:
         graph = sim.graph
@@ -569,6 +682,7 @@ class MetricObserver:
         r["lost"] = lost_total
         r["unfinished"] = unfinished
         r["duplicates_delivered"] = 0
+        r["packets_in_system"] = 0
         r["pdr"] = delivered / self.generated if self.generated else None
         r["plr"] = lost_total / self.generated if self.generated else None
         r["pdr_ends_up"] = self.delivered_ends_up / self.generated_ends_up if self.generated_ends_up else None
@@ -676,6 +790,14 @@ class MetricObserver:
             for key in [k for k in r if k.startswith("stretch_") and r[k] is None]:
                 na[key] = "no_stretch_samples"
 
+        installed = len(self.installed_finite) + self.installed_inf
+        installed_full = np.concatenate([self.installed_finite, np.full(self.installed_inf, np.inf)]) if installed else np.zeros(0)
+        r["stretch_installed_samples"] = installed
+        r["stretch_installed_mean"] = float(installed_full.mean()) if installed else None
+        r["stretch_installed_violation_eps0.1"] = float((installed_full > 1.1).mean()) if installed else None
+        if not installed:
+            na["stretch_installed_mean"] = na["stretch_installed_violation_eps0.1"] = "no_forwarding_tree_yet"
+
         r["route_changes_per_pair_s"] = self.route_changes / self.route_observations / sim.cfg.snapshot_interval_s if self.route_observations else None
         r["route_change_pairs"] = sum(len(v) for v in self.dests.values())
 
@@ -722,6 +844,8 @@ class MetricObserver:
         r["snr_db_p95"] = _pct(self.snr_db, 95)
         r["capacity_mbps_mean"] = _scaled(self.capacity_bps.mean(), 1e-6)
         r["active_directed_isl_mean"] = mean_active if self.active_isl else None
+        r["isl_failures_hitting_active"] = int(self.total.get("isl_failure_on_active", 0))
+        r["sat_failures_hitting_active"] = int(self.total.get("sat_failure_on_active", 0))
         r["planned_link_changes"] = self.planned_changes
         r["forecast_link_changes"] = self.forecast_changes
         r["unplanned_link_changes"] = self.unplanned_changes
@@ -748,8 +872,12 @@ class MetricObserver:
         r["events_processed"] = sim.queue.processed
         r["sim_time_s"] = sim.t
 
-        # Conservation: every cohort packet has exactly one fate.
-        r["conservation_ok"] = unfinished >= 0
+        # Conservation from where packets actually are, not from the residual alone.
+        residing = self._packets_in_system(sim)
+        extra = delivered + lost_total + residing - self.generated
+        r["packets_in_system"] = residing
+        r["duplicates_delivered"] = extra if extra > 0 else 0
+        r["conservation_ok"] = extra == 0
         return r, na
 
     def _estimates_flag(self) -> bool:
@@ -772,12 +900,18 @@ class MetricObserver:
 
         detect = [tr.t_detect - tr.t0 for tr in trackers if tr.t_detect is not None]
         r["detection_latency_mean_s"] = _mean(detect)
+        r["convergence_skipped"] = int(self.total.get("convergence_skipped", 0))
+        outages = self._physical_outages()
+        r["physical_outage_mean_s"] = float(np.mean(outages)) if outages else None
         r["service_loss_window_mean_s"] = None
         if not trackers:
-            for key in [k for k in r if r[k] is None]:
+            for key in [k for k in r if r[k] is None and k != "physical_outage_mean_s"]:
                 na[key] = "no_unplanned_change_in_window"
 
-        na["service_loss_window_mean_s"] = "per-link loss windows are in events.csv; packet losses by reason above"
+        if r["physical_outage_mean_s"] is None:
+            na["physical_outage_mean_s"] = "no_failure_of_an_active_element"
+
+        na["service_loss_window_mean_s"] = "split into physical_outage_mean_s, detection_latency_mean_s and convergence100_mean_s"
         return r
 
     def _control_rows(self) -> list[dict]:
@@ -802,14 +936,14 @@ class MetricObserver:
 class ConvergenceTracker:
     """Spread of one unplanned change of a directed ISL over sampled reachable nodes."""
 
-    def __init__(self, edge: int, up: bool, cause: str, t0: float, owner: int, nodes: set, n: int) -> None:
+    def __init__(self, edge: int, up: bool, cause: str, t0: float, owner: int, nodes: set, partitioned: bool) -> None:
         self.edge = edge
         self.up = up
         self.cause = cause
         self.t0 = t0
         self.owner = owner
         self.nodes = nodes
-        self.partition = len(nodes) < n
+        self.partition = partitioned
         self.ok: set = set()
         self.t_detect: float | None = None
         self.times = {level: None for level in CONVERGENCE_LEVELS}

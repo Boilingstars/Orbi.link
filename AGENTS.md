@@ -50,7 +50,7 @@ results/           run outputs, git-ignored except results/README.md
 ## What must not change silently
 
 - Edge ids: directed edge `2*l` is `u -> v` of link `l`, `2*l + 1` is `v -> u`; the tail owns the edge.
-- RNG streams in `tape.py` and `metrics.py` (traffic 1, orbit 2, interference 3, failures 4, protocol 5, observer 6). A new random draw gets a new stream; reusing one changes every tape.
+- RNG streams in `tape.py` and `metrics.py` (traffic 1, orbit 2, interference 3, failures 4, protocol 5, observer 6, metric snapshots 18). A new random draw gets a new stream; reusing one changes every tape.
 - Event priorities in `events.py`, loss reasons in `packets.py`, column names in `runs.csv` and the `inf`/`NA`/`null` rules.
 - The wire layout: one Orbi.link record of one ISL is 45 bytes in the `abstract` profile.
 - `NodeView` raises `PermissionError` on any edge the node does not own; only `OracleView` (B7) sees the truth.
@@ -85,6 +85,7 @@ py -3 -m pytest -q tests/integration/test_flooding.py -k tree
 | `integration/test_reproducibility.py` | same seed gives identical metrics and events, one tape for all methods, same offered traffic, `PermissionError` on remote reads, perfect information gives the Oracle route | the simulator loop, `tape.py`, `node.py`, any protocol |
 | `integration/test_pipeline_smoke.py` | a tiny campaign writes every artifact, one tape per scenario, `--resume`, `--dry-run`, full series refuse a missing or smoke-only frozen file, a short run on every constellation size | `experiments.py`, `cli.py`, configs layout |
 | `regression/test_method_differences.py` | B1 ≠ B2, B8 detects faster than B5, O1 learns a remote failure and B4 does not, O2 with zero coefficients equals O1, halving the orbit step keeps results | any protocol, detection delays, orbit step |
+| `regression/test_orbilink_audit.py` | distinct N=48 positions, partition is not the observer sample, delivery deadline, instantaneous B7, a refused flood retry is not left pending, LoFi weight stays inside its hop limit, trackers free their slot at 100%, a vanished packet fails conservation | the audit fixes: constellation, metrics, oracle, flooding, B6 |
 | `perf/test_profile_sizes.py` | events per second, wall-clock and peak RSS of short runs on N = 256/512/1024 for B3, O1, O2; prints the numbers | performance work, before trusting `--dry-run` estimates on new hardware |
 
 ```bash

@@ -3,6 +3,8 @@
 # about rho = 0.3 at N = 1024) and the same packet size for every N; rho is recorded.
 # Second series, reported apart: the same normalised load rho = 0.3. Third, optional:
 # the main series with a moderate background interference I/P_n = 0.1.
+# N=48 uses phasing F=1 and a 65 deg cross-plane cutoff; every other size uses the
+# shell cutoff of 60 deg. N=48 is therefore not a pure scale point.
 name: exp2
 stage: final
 description: Масштабирование служебного обмена, N=48..1024, без внеплановых отказов.

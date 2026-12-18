@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from orbilink.config import ConfigError
 from orbilink.control.lsdb import EdgeLsdb
 from orbilink.control.messages import MSG_ORBI, WEIGHT_ABSOLUTE, WEIGHT_NONE, WEIGHT_RESIDUAL, EdgeEntry, FloodMessage
-from orbilink.control.timers import TIMER_FEATURES
+from orbilink.control.timers import TIMER_FEATURES, TIMER_WEIGHT
 from orbilink.orbit import SPEED_OF_LIGHT_M_S
 from orbilink.routing.base import RoutingProtocol
 
@@ -120,6 +120,7 @@ class OrbiLinkProtocol(RoutingProtocol):
             st.weight_kind, st.value = kind, value
             if kind != WEIGHT_NONE:
                 st.t_weight = now
+                view.set_timer(self.params.period_s, (TIMER_WEIGHT, e))
 
         if entries:
             msg = FloodMessage(MSG_ORBI, view.node, view.epoch, self.next_seq(), view.model_version, 0, now, tuple(entries))
@@ -142,6 +143,9 @@ class OrbiLinkProtocol(RoutingProtocol):
     def on_timer(self, key) -> None:
         if key == TIMER_FEATURES:
             self.threshold.on_timer(self)
+        elif isinstance(key, tuple) and key and key[0] == TIMER_WEIGHT:
+            # T is measured from the announcement, not from the observation grid.
+            self.on_local_observation([key[1]], "period")
         else:
             super().on_timer(key)
 

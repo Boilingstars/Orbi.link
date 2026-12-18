@@ -78,6 +78,27 @@ class KeplerPropagator:
     def periods(self) -> np.ndarray:
         return 2.0 * math.pi / self.mean_motion
 
+    def min_separation_m(self) -> float:
+        """Closest approach of any pair over a period.
+
+        Equal-period circular motion gives ``|A cos nt + B sin nt|`` with a closed-form
+        minimum. This catches slots that land on top of each other; it is not a
+        flight-safety keep-out.
+        """
+        pos = self.positions(0.0)
+        along = self.velocities(0.0) / self.mean_motion[0]
+        diff_a = pos[:, None, :] - pos[None, :, :]
+        diff_b = along[:, None, :] - along[None, :, :]
+        aa = np.einsum("ijk,ijk->ij", diff_a, diff_a)
+        bb = np.einsum("ijk,ijk->ij", diff_b, diff_b)
+        ab = np.einsum("ijk,ijk->ij", diff_a, diff_b)
+
+        # Minimum over one period of |A cos + B sin|^2.
+        minsq = 0.5 * (aa + bb) - np.hypot(0.5 * (aa - bb), ab)
+        n = pos.shape[0]
+        minsq = minsq[np.triu_indices(n, 1)]
+        return float(np.sqrt(max(0.0, float(minsq.min()))))
+
     def _arg_lat_trig(self, t: float) -> tuple[np.ndarray, np.ndarray]:
         u = self.arg_lat0 + self.mean_motion * float(t)
         return np.cos(u), np.sin(u)

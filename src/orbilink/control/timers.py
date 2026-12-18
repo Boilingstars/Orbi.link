@@ -11,6 +11,7 @@ TIMER_REFRESH = "refresh"
 TIMER_PERIODIC = "periodic"
 TIMER_HOLD = "hold"
 TIMER_FEATURES = "features"
+TIMER_WEIGHT = "orbi_weight"
 
 JITTER_FRACTION = 0.1
 

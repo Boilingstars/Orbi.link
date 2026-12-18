@@ -7,6 +7,8 @@
 #  - inclination 53 deg leaves the 2-plane N=16 shell disconnected at all times;
 #    70 deg keeps it connected for the whole period.
 #  - cross-plane terminals switch off above 60 deg latitude (planned handovers).
+#  - N=48 is 6x8 with phasing F=1 and a 65 deg cutoff: F=0 places satellites on top
+#    of each other, and F=1 at 60 deg leaves the shell disconnected.
 shell:
   altitude_m: 800.0e3
   inclination_deg: 70.0
@@ -23,7 +25,9 @@ sizes:
   48:
     planes: 6
     sats_per_plane: 8
-    phasing: 0
+    phasing: 1
+    interplane_max_abs_lat_deg: 65.0
+    note: "F=1 and 65 deg: F=0 coincides satellites; 60 deg leaves F=1 disconnected. Not the shell cutoff, so N=48 is not a pure scale point in Exp2"
   96:
     planes: 8
     sats_per_plane: 12

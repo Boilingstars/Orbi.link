@@ -4,6 +4,10 @@
 # experiments.HyperparameterSearch and is fixed before any run. O2 starts from the best
 # O1 point (theta0 = theta, same T) and searches alpha, beta, gamma with a seeded budget
 # plus the three one-factor ablations and the fixed-equivalent point (0, 0, 0).
+# A run with filters, or a full profile missing its validation seeds, writes
+# frozen_protocols.yaml with partial: true and cannot feed a full series.
+# The smoke failure level is a short stochastic process and can contain zero failures;
+# isl_failures_hitting_active counts breaks of an element that was actually up.
 name: exp6
 stage: calibration
 description: Подбор порога и периода Orbi.link и параметров B3/B5/B6 на калибровочных лентах, проверка на валидационных.

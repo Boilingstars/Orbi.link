@@ -91,7 +91,6 @@ class Flooder:
             return True
 
         self._pending[(msg_key, e)] = (msg, ttl, retries + 1)
-        self.view.count("flood_retransmissions")
         self._send_copy(msg, e, ttl, retransmission=True)
         return True
 
@@ -105,14 +104,30 @@ class Flooder:
         pkt = ControlPacket("flood", msg, msg.size_bits, msg.type_name, ttl, retransmission)
         if not self.view.send_control(e, pkt):
             self.view.count("control_not_sent")
+            self._retry_later(msg, e)
             return
 
         if forwarded:
             self.view.count("flood_forwarded_copies")
 
-        # Arm the per-link retransmission timer for a first copy.
-        if not retransmission:
+        if retransmission:
+            self.view.count("flood_retransmissions")
+        else:
             self._pending[(msg.key, e)] = (msg, ttl, 0)
+
+        self.view.set_timer(self.cfg.ack_timeout_s, ("rtx", msg.key, e))
+
+    def _retry_later(self, msg: FloodMessage, e: int) -> None:
+        """A refused retransmission keeps its pending record and a future attempt, or is closed."""
+        pending = self._pending.get((msg.key, e))
+        if pending is None:
+            return
+
+        _, _, retries = pending
+        if retries >= self.cfg.max_retries:
+            del self._pending[(msg.key, e)]
+            self.view.count("flood_lost_updates")
+            return
 
         self.view.set_timer(self.cfg.ack_timeout_s, ("rtx", msg.key, e))
 

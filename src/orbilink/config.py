@@ -343,7 +343,7 @@ def load_protocols(path: str | Path) -> ProtocolSet:
     # A file frozen by the smoke profile of Exp6 is a demonstration, not a calibration.
     metadata = data.get("frozen_metadata") or {}
     return ProtocolSet(flooding=flooding, methods=methods, source_file=str(path), frozen="frozen_metadata" in data,
-                       smoke_only=bool(metadata.get("untuned_smoke", False)))
+                       smoke_only=bool(metadata.get("untuned_smoke", False) or metadata.get("partial", False)))
 
 
 def load_experiment(path: str | Path) -> ExperimentConfig:

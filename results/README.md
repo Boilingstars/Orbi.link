@@ -48,8 +48,9 @@ results/
 Прогон: warm-up `[0, W)`, измерение `[W, W+M)`, drain `[W+M, W+M+D)`.
 PDR, PLR, задержка, джиттер, число переходов — по когорте пакетов, рождённых в окне измерения
 и прослеженных до конца drain. Goodput, пропускная способность, служебный трафик, счётчики
-протокола — по событиям внутри окна измерения. Снимки (stretch, точность, AoI, очереди) — от W
-с шагом `snapshot_interval_s`.
+протокола — по событиям внутри окна измерения. Снимки метрик (stretch, точность, AoI, очереди) —
+по одному случайному моменту в каждом интервале `snapshot_interval_s`; моменты задаёт seed и они
+общие для всех методов. Ряды CSV пишутся не чаще `timeseries_interval_s`.
 
 ## Колонки `runs.csv`
 
@@ -67,7 +68,10 @@ orbital_period_s, error`.
 
 | Колонка | Смысл |
 |---|---|
-| `generated, delivered, lost, unfinished` | инвариант `generated = delivered + lost + unfinished` |
+| `generated, delivered, lost, unfinished` | `unfinished` — остаток `generated − delivered − lost` |
+| `packets_in_system` | когортные пакеты, которые ещё в очереди, на линии или в будущем прибытии |
+| `conservation_ok` | `delivered + lost + packets_in_system = generated`; исчезнувший пакет даёт false |
+| `duplicates_delivered` | лишние учёты сверх `generated` |
 | `pdr, plr` | доли от `generated` |
 | `pdr_ends_up` | PDR только для пар, у которых оба конца живы при рождении пакета |
 | `lost_<причина>` | `buffer_overflow, ttl, max_age, no_route, loop, link_down` (линия мертва в момент старта передачи), `link_break` (оборвалась в полёте), `node_down, src_down` |
@@ -101,7 +105,8 @@ Orbi.link: `orbi_weight_clamped` (поднято до `d~/c`), `orbi_weight_fall
 мёртвой линии путь — `inf`. Пара без истинного пути в знаменатель не входит (`stretch_unreachable_pairs`).
 `stretch_samples, stretch_inf_count, stretch_below_one_count` (должно быть 0), `path_not_found_fraction,
 path_invalid_fraction, stretch_finite_{mean,median,p95,p99}, stretch_{mean,median,p95,p99}` (с `inf`),
-`stretch_violation_eps{0.05,0.1,0.2}` = доля выборок с `S > 1 + eps`. `route_changes_per_pair_s`.
+`stretch_violation_eps{0.05,0.1,0.2}` = доля выборок с `S > 1 + eps`. `stretch_installed_*` — то же для
+дерева, установленного в кеше SPF узла, а не для свежего пересчёта. `route_changes_per_pair_s`.
 
 ### Точность состояния и возраст информации (выборка узлов)
 
@@ -117,10 +122,14 @@ forecast_link_changes, unplanned_link_changes`.
 
 ### Сходимость после внеплановых изменений
 
-`convergence_events, convergence_censored` (100 % не достигнуто до закрытия), `convergence_partitioning_events`,
-`convergence_without_observers` (владелец отрезан от выборки), `convergence{90,95,100}_mean_s` и `_p95_s` — от
-физического события, `convergence{90,95,100}_from_detect_mean_s` — от обнаружения владельцем,
-`detection_latency_mean_s`. Учитываются только узлы, достижимые от владельца по истинному графу.
+`convergence_events, convergence_censored` (100 % не достигнуто до закрытия), `convergence_skipped`
+(не хватило активных слотов), `convergence_partitioning_events` (от владельца недостижима часть
+работающих КА; выборка наблюдателей на этот флаг не влияет), `convergence_without_observers`,
+`convergence{90,95,100}_mean_s` и `_p95_s` — от физического события, `convergence{90,95,100}_from_detect_mean_s` —
+от обнаружения владельцем, `detection_latency_mean_s`. Запись закрывается при 100 %, при новом изменении
+того же ребра, при плановом переключении и в конце окна. `physical_outage_mean_s` — длительность отказов,
+заставших элемент включённым. `isl_failures_hitting_active`, `sat_failures_hitting_active` — сколько отказов
+ленты попало в работающий элемент; `isl_failure_intervals` — сколько интервалов задано, включая уже выключенные.
 
 ### Вычисления и память
 

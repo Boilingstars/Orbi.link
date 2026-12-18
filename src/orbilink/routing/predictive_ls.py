@@ -52,7 +52,9 @@ class PredictiveLinkStateProtocol(RoutingProtocol):
 
     def __init__(self, view, method, flooding) -> None:
         super().__init__(view, method, flooding)
-        self.lsdb = EdgeLsdb()
+        # Availability and weight have their own sequence, so one update cannot erase the other.
+        self.avail_db = EdgeLsdb()
+        self.weight_db = EdgeLsdb()
         self._own = {e: _OwnEdge() for e in view.own_edges}
         self._fallbacks: set = set()
 
@@ -105,10 +107,18 @@ class PredictiveLinkStateProtocol(RoutingProtocol):
             if send_weight:
                 st.weight, st.t_weight = w, now
 
-            if send_avail or send_weight:
-                carry = p.announce_weights and w is not None and (send_weight or p.avail_hop_limit == p.weight_hop_limit)
-                entry = EdgeEntry(e, a, WEIGHT_ABSOLUTE if carry else WEIGHT_NONE, interval, w if carry else 0.0)
-                (avail_entries if send_avail or p.avail_hop_limit == p.weight_hop_limit else weight_entries).append(entry)
+            # Same hop limit: one record may carry both. Different limits: availability stays
+            # global and the weight travels only as far as its own limit.
+            same_scope = p.avail_hop_limit == p.weight_hop_limit
+            if same_scope and (send_avail or send_weight):
+                kind = WEIGHT_ABSOLUTE if w is not None else WEIGHT_NONE
+                avail_entries.append(EdgeEntry(e, a, kind, interval, w if w is not None else 0.0))
+            else:
+                if send_avail:
+                    avail_entries.append(EdgeEntry(e, a, WEIGHT_NONE, interval, 0.0))
+
+                if send_weight:
+                    weight_entries.append(EdgeEntry(e, a, WEIGHT_ABSOLUTE, interval, w))
 
         self._flood(avail_entries, p.avail_hop_limit, "avail")
         self._flood(weight_entries, p.weight_hop_limit, "weight")
@@ -117,34 +127,44 @@ class PredictiveLinkStateProtocol(RoutingProtocol):
         if msg.msg_type != MSG_AVAIL:
             return
 
-        changed = self.lsdb.install(msg, self.view.now())
+        now = self.view.now()
+        avail = tuple(entry for entry in msg.entries if entry.weight_kind == WEIGHT_NONE or entry.weight_kind == WEIGHT_ABSOLUTE)
+        weights = tuple(entry for entry in msg.entries if entry.weight_kind == WEIGHT_ABSOLUTE)
+        changed = []
+
+        # A weight record also carries the availability known when it was sent.
+        if avail:
+            changed.extend(self.avail_db.install(_slice(msg, avail), now))
+
+        if weights:
+            changed.extend(self.weight_db.install(_slice(msg, weights), now))
+
         if changed:
             self.mark_dirty(changed)
 
     def info_times(self, e: int) -> tuple[float | None, float | None]:
-        rec = self.lsdb.get(e)
-        if rec is None:
-            return None, None
-
-        t_avail = rec.t_gen if self._avail_record_valid(rec, e) else None
-        t_weight = rec.t_gen if self._weight_record_valid(rec) else None
+        avail = self.avail_db.get(e)
+        weight = self.weight_db.get(e)
+        t_avail = avail.t_gen if avail is not None and self._avail_record_valid(avail, e) else None
+        t_weight = weight.t_gen if weight is not None and self._weight_record_valid(weight, e) else None
         return t_avail, t_weight
 
     def _remote_estimate(self, e: int) -> float | None:
         forecast = self.view.forecast
-        rec = self.lsdb.get(e)
+        avail = self.avail_db.get(e)
 
         # Availability: a valid deviation record of this interval, otherwise a~.
         up = forecast.avail(e)
-        if rec is not None and self._avail_record_valid(rec, e):
-            up = bool(rec.entry.avail)
+        if avail is not None and self._avail_record_valid(avail, e):
+            up = bool(avail.entry.avail)
 
         if not up:
             return None
 
-        # Weight: the last absolute value while it is valid, otherwise w~.
-        if rec is not None and self._weight_record_valid(rec):
-            return rec.entry.value
+        # Weight: the last absolute value of this contact while it is fresh, otherwise w~.
+        weight = self.weight_db.get(e)
+        if weight is not None and self._weight_record_valid(weight, e):
+            return weight.entry.value
 
         w = forecast.weight(e)
         if w is None:
@@ -160,9 +180,12 @@ class PredictiveLinkStateProtocol(RoutingProtocol):
         refresh = self.params.avail_refresh_s
         return refresh is None or self.view.now() - rec.t_gen <= 3.0 * refresh
 
-    def _weight_record_valid(self, rec) -> bool:
+    def _weight_record_valid(self, rec, e: int) -> bool:
         entry = rec.entry
-        return entry.weight_kind == WEIGHT_ABSOLUTE and entry.avail == 1 and self.view.now() - rec.t_gen <= self.params.weight_validity_s
+        if entry.weight_kind != WEIGHT_ABSOLUTE or entry.interval_id != self.view.forecast.interval_id(e):
+            return False
+
+        return self.view.now() - rec.t_gen <= self.params.weight_validity_s
 
     def _flood(self, entries: list, hop_limit: int | None, reason: str) -> None:
         if not entries:
@@ -174,4 +197,8 @@ class PredictiveLinkStateProtocol(RoutingProtocol):
         self.flooder.originate(msg, hop_limit)
 
     def _state_bytes(self) -> int:
-        return self.lsdb.size_bytes()
+        return self.avail_db.size_bytes() + self.weight_db.size_bytes()
+
+
+def _slice(msg: FloodMessage, entries: tuple) -> FloodMessage:
+    return FloodMessage(msg.msg_type, msg.author, msg.epoch, msg.seq, msg.model_version, msg.hop_limit, msg.timestamp, entries)

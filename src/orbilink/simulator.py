@@ -35,7 +35,7 @@ from orbilink.packets import ControlPacket, DataPacket
 from orbilink.queues import LinkTransmitter
 from orbilink.routing import protocol_class
 from orbilink.routing.weights import link_weight
-from orbilink.tape import STREAM_PROTOCOL, EventTape, rng_stream
+from orbilink.tape import STREAM_PROTOCOL, STREAM_SNAPSHOT, EventTape, rng_stream
 from orbilink.topology import CAUSE_GEOMETRY, Forecast, PotentialGraph, TrueNetwork
 
 
@@ -210,8 +210,23 @@ class Simulator:
             q.push(float(start), Ev.INTERFERENCE, int(edge), float(ratio))
             q.push(float(end), Ev.INTERFERENCE, int(edge), -float(ratio))
 
-        q.push(self.warmup_end, Ev.SNAPSHOT)
+        self._schedule_snapshots()
         q.push(self.t_end, Ev.END)
+
+    def _schedule_snapshots(self) -> None:
+        interval = self.cfg.snapshot_interval_s
+        start, end = self.warmup_end, self.measure_end
+        if interval <= 0.0 or end <= start:
+            return
+
+        # One uniform draw in each bin. The stream depends on the seed only, so every
+        # method of a scenario sees the same moments and none are locked to the burst phase.
+        rng = rng_stream(self.seed, STREAM_SNAPSHOT)
+        t = start
+        while t < end - 1e-15:
+            hi = min(t + interval, end)
+            self.queue.push(t + float(rng.random()) * (hi - t), Ev.SNAPSHOT)
+            t = hi
 
     def _start_protocol(self, node: int) -> None:
         view_cls = OracleView if self.protocol_cls.protocol_name == "oracle" else NodeView
@@ -439,6 +454,10 @@ class Simulator:
 
         # An idle transmitter with an empty buffer puts the packet straight on the air.
         if not tx.busy and not tx.queued_packets:
+            if self._expired(pkt):
+                self._drop(pkt, "max_age")
+                return True
+
             self._transmit(e, tx, pkt)
             return True
 
@@ -457,9 +476,18 @@ class Simulator:
 
     def _start_tx(self, e: int) -> None:
         tx = self.tx[e]
-        pkt = tx.pop()
-        if pkt is not None:
+        while True:
+            pkt = tx.pop()
+            if pkt is None:
+                return
+
+            # A packet that aged in the queue is dropped once, before it takes the air.
+            if self._expired(pkt):
+                self._drop(pkt, "max_age")
+                continue
+
             self._transmit(e, tx, pkt)
+            return
 
     def _transmit(self, e: int, tx: LinkTransmitter, pkt) -> None:
         # Serialize at the true rate; a dead link the owner has not seen yet burns air time.
@@ -527,12 +555,18 @@ class Simulator:
         pkt.hops += 1
         pkt.path.append(v)
         if v == pkt.dst:
-            self.observer.on_delivered(pkt, self.t)
+            # The deadline is arrival at the destination, not the previous hop.
+            if self._expired(pkt):
+                self._drop(pkt, "max_age")
+            else:
+                self.observer.on_delivered(pkt, self.t)
         else:
             self._forward(pkt, v)
 
     def _receive_control(self, node: int, e: int, pkt: ControlPacket) -> None:
         self.observer.on_control_received(pkt, self.t)
+
+        # HELLO is counted traffic. Failure detection is the delay model, not loss of HELLOs.
         if pkt.kind == "hello":
             return
 
@@ -540,12 +574,12 @@ class Simulator:
 
     def _on_snapshot(self, a, b, c) -> None:
         self.observer.snapshot(self)
-        next_t = self.t + self.cfg.snapshot_interval_s
-        if next_t < self.measure_end:
-            self.queue.push(next_t, Ev.SNAPSHOT)
 
     def _on_end(self, a, b, c) -> None:
         self.running = False
+
+    def _expired(self, pkt) -> bool:
+        return (not pkt.is_control) and self.t - pkt.birth > self.cfg.max_packet_age_s
 
     def _drop(self, pkt: DataPacket, reason: str) -> None:
         if pkt.is_control:

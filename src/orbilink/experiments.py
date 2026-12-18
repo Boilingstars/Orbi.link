@@ -78,6 +78,7 @@ COST_PER_SNAPSHOT_NODE_S = 2.0e-3
 BYTES_PER_PACKET = 120
 BYTES_PER_NODE = 60_000
 BYTES_PER_FLOW = 150
+MIN_SEPARATION_M = 1.0
 
 
 def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | None = None, protocols_path: str | None = None,
@@ -270,21 +271,22 @@ def run_validation(*, constellations_path=None, radio_path=None, profile: str = 
     out_dir = Path(out_root) / "validation" / profile
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    summaries, series, failures = [], [], []
+    summaries, series, failures, notes = [], [], [], []
     for n in sorted(specs):
         if sizes and n not in sizes:
             continue
 
-        summary, rows, problems = _validate_size(Constellation(specs[n]), radio, sim_cfg, profile)
+        summary, rows, problems, warnings = _validate_size(Constellation(specs[n]), radio, sim_cfg, profile)
         summaries.append(summary)
         series.extend(rows)
         failures.extend(f"N={n}: {p}" for p in problems)
+        notes.extend(warnings)
 
     # Tables and the PASS/FAIL report.
     write_csv(out_dir / "constellations.csv", summaries)
     write_csv(out_dir / "topology_timeseries.csv", series)
     status = "FAIL" if failures else "PASS"
-    _write_validation_report(out_dir / "report.md", summaries, failures, status, profile)
+    _write_validation_report(out_dir / "report.md", summaries, failures, notes, status, profile)
     _update_campaign_manifest(Path(out_root), "validation", profile, {"status": status, "sizes": [s["n"] for s in summaries]})
     return {"status": status, "summary_line": f"validation {profile}: {status} for N={[s['n'] for s in summaries]} -> {out_dir}", "failures": failures}
 
@@ -538,6 +540,14 @@ class HyperparameterSearch:
         for fam in self.families:
             specs.extend(self.c.plan(self._candidates(fam, winners={}), seeds=self.calibration_seeds, phase="calibration"))
 
+        # One validation run per family winner. Parameters are unknown until calibration;
+        # the base method stands in so the budget counts the runs.
+        if self.validation_seeds:
+            for fam in self.families:
+                base = self.c.ctx.protocols.method(fam["base"])
+                stand_in = replace(base, method_id=f"{fam['id']}#selected")
+                specs.extend(self.c.plan([stand_in], seeds=self.validation_seeds, phase="validation"))
+
         return specs
 
     def run(self) -> dict:
@@ -583,6 +593,23 @@ class HyperparameterSearch:
     def _filter_seeds(self, seeds) -> list[int]:
         f = self.c.filters["seeds"]
         return [s for s in seeds if not f or s in f]
+
+    def _grid_complete(self) -> tuple[bool, str]:
+        """A partial grid must not be written as a finished calibration."""
+        reasons = []
+        if any(self.c.filters.values()):
+            reasons.append("run filters restrict the grid")
+
+        if self.c.profile == "full":
+            if list(self.calibration_seeds) != list(self.c.exp.seeds.get(self.c.profile, ())):
+                reasons.append("calibration seeds are not the full configured set")
+
+            if list(self.validation_seeds) != list(self.c.exp.seeds.get(f"{self.c.profile}_validation", ())):
+                reasons.append("validation seeds are not the full configured set")
+        elif not self.validation_seeds:
+            reasons.append("validation seed set is empty")
+
+        return (not reasons), "; ".join(reasons)
 
     def _candidates(self, fam: dict, winners: dict) -> list[MethodConfig]:
         base = self.c.ctx.protocols.method(fam["base"])
@@ -683,12 +710,14 @@ class HyperparameterSearch:
                     "feasible_overall": cand["feasible"],
                     "objective_over_scenarios": cand["objective_mean"],
                     "worst_violation": cand["worst_violation"],
+                    "selection_status": winners[cand["family"]]["selection_status"] if winners.get(cand["family"], {}).get("candidate") == cand["candidate"] else "",
                 })
 
         write_csv(c.dir / "hyperparameter_candidates.csv", rows)
         write_csv(c.dir / "feasible_candidates.csv", [r for r in rows if r["feasible_overall"]])
 
         # frozen_protocols.yaml: the base file with every family's winner and untuned copies.
+        complete, reason = self._grid_complete()
         with open(c.ctx.protocols_path, encoding="utf-8") as fh:
             base = yaml.safe_load(fh)
 
@@ -703,7 +732,7 @@ class HyperparameterSearch:
                 "status": methods[target].get("status", "baseline"),
                 "description": methods[target].get("description", ""),
                 "params": to_jsonable(win["method"].params),
-                "tuned": True,
+                "tuned": complete and win["selection_status"] == "FEASIBLE",
             }
 
         base["frozen_metadata"] = {
@@ -718,6 +747,9 @@ class HyperparameterSearch:
             "selection": {fam["id"]: {"candidate": winners[fam["id"]]["candidate"], "status": winners[fam["id"]]["selection_status"],
                                        "varied": winners[fam["id"]]["varied"]} for fam in self.families},
             "untuned_smoke": c.profile != "full",
+            "calibration_complete": complete,
+            "partial": not complete,
+            "partial_reason": reason,
         }
         with open(c.dir / "frozen_protocols.yaml", "w", encoding="utf-8") as fh:
             yaml.safe_dump(base, fh, sort_keys=False, allow_unicode=True)
@@ -777,7 +809,8 @@ class HyperparameterSearch:
                 continue
 
             lines += [f"## {fam['id']} против {fam['after']}", "",
-                      f"Лучший фиксированный: {src['candidate']} ({src['varied']}), R_ctrl = {_fmt(src['objective_mean'])}, нарушение = {_fmt(src['worst_violation'])}.", "",
+                      f"Лучший фиксированный: {src['candidate']} ({src['varied']}), статус {src['selection_status']}, "
+                      f"R_ctrl = {_fmt(src['objective_mean'])}, нарушение = {_fmt(src['worst_violation'])}.", "",
                       "| кандидат | параметры | R_ctrl, bit/s | худшее нарушение |", "|---|---|---:|---:|"]
             for x in mine:
                 lines.append(f"| {x['candidate']} | {x['varied']} | {_fmt(x['objective_mean'])} | {_fmt(x['worst_violation'])} |")
@@ -1079,7 +1112,7 @@ def _update_campaign_manifest(out_root: Path, name: str, profile: str, info: dic
     write_json(path, data)
 
 
-def _validate_size(constellation: Constellation, radio: RadioModel, sim_cfg: SimConfig, profile: str) -> tuple[dict, list[dict], list[str]]:
+def _validate_size(constellation: Constellation, radio: RadioModel, sim_cfg: SimConfig, profile: str) -> tuple[dict, list[dict], list[str], list[str]]:
     spec = constellation.spec
     graph = PotentialGraph.from_constellation(constellation)
     geometry = OrbitalGeometry(graph, constellation, radio, constellation.propagator(), True)
@@ -1165,6 +1198,11 @@ def _validate_size(constellation: Constellation, radio: RadioModel, sim_cfg: Sim
     if mismatch:
         problems.append(f"forecast and truth differ on {mismatch} edge-samples without perturbations")
 
+    # Coinciding slots are a physical error. Connectivity gaps are reported apart, as warnings.
+    min_separation_m = propagator.min_separation_m()
+    if min_separation_m < MIN_SEPARATION_M:
+        problems.append(f"satellites approach within {min_separation_m:.3g} m (coincidence, not a keep-out)")
+
     summary = {
         "n": spec.n,
         "planes": spec.planes,
@@ -1184,6 +1222,7 @@ def _validate_size(constellation: Constellation, radio: RadioModel, sim_cfg: Sim
         "nonpositive_delay_or_negative_rate": negative,
         "forecast_truth_mismatch": mismatch,
         "position_radius_error_m_max": max_radius_err,
+        "min_separation_m": min_separation_m,
         "degree_mean_avg": float(np.mean([r["degree_mean"] for r in rows])),
         "degree_min_min": int(min(r["degree_min"] for r in rows)),
         "degree_max_max": int(max(r["degree_max"] for r in rows)),
@@ -1211,10 +1250,18 @@ def _validate_size(constellation: Constellation, radio: RadioModel, sim_cfg: Sim
         "contacts_completed": len(contacts),
         "status": "FAIL" if problems else "PASS",
     }
-    return summary, rows, problems
+    warnings = []
+    if summary["fully_connected_time_fraction"] < 1.0:
+        warnings.append(
+            f"N={spec.n}: связен {connected_samples} из {len(times)} снимков, минимум достижимых пар "
+            f"{summary['reachable_pair_fraction_min']:.3f}. Это предупреждение о схеме, не ошибка физики; "
+            f"ни один сценарий не ожидает разделения сети."
+        )
+
+    return summary, rows, problems, warnings
 
 
-def _write_validation_report(path: Path, summaries: list[dict], failures: list[str], status: str, profile: str) -> None:
+def _write_validation_report(path: Path, summaries: list[dict], failures: list[str], warnings: list[str], status: str, profile: str) -> None:
     lines = [
         f"# Диагностика группировок ({profile}): **{status}**",
         "",
@@ -1233,8 +1280,10 @@ def _write_validation_report(path: Path, summaries: list[dict], failures: list[s
             f"{_fmt(s['planned_switches_per_period'])} | {s['status']} |"
         )
 
-    lines += ["", "## Ошибки", ""]
-    lines += [f"- {f}" for f in failures] or ["- нет: LOS, терминалы, NaN, знак задержек/скоростей и совпадение прогноза с истиной в норме."]
+    lines += ["", "## Физические ошибки", ""]
+    lines += [f"- {f}" for f in failures] or ["- нет: LOS, терминалы, NaN, знак задержек/скоростей, совпадение прогноза с истиной и сближение КА в норме."]
+    lines += ["", "## Предупреждения о связности", ""]
+    lines += [f"- {w}" for w in warnings] or ["- нет."]
     lines += ["", "Подробные ряды — topology_timeseries.csv, сводка — constellations.csv.", ""]
     path.write_text("\n".join(lines), encoding="utf-8")
 

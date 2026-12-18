@@ -1,9 +1,9 @@
 """B7: Oracle SPF, an unreachable ideal and not a protocol.
 
-Reads the true graph of its own run through ``OracleView``: true availability at
-once and true weights from the shared cost with this run's queues, refreshed every
-observation step. It sends no HELLO and no updates. Its packets still pass through
-the real queues, links, breaks and failures of the simulator.
+Reads the true graph of its own run through ``OracleView``. Availability and the
+true weight, including this run's queues, are taken at the moment of the routing
+decision and again for every stretch snapshot. It sends no HELLO and no updates.
+Its packets still pass through the real queues, links, breaks and failures.
 """
 
 from __future__ import annotations
@@ -20,8 +20,20 @@ class OracleProtocol(RoutingProtocol):
         super().__init__(view, method, flooding)
         self._truth_version = -1
 
+    def next_hop(self, dst: int) -> int | None:
+        self._refresh()
+        self._spf = None
+        return super().next_hop(dst)
+
+    def planned_tree(self):
+        self._refresh()
+        return super().planned_tree()
+
     def estimate(self, e: int) -> float | None:
         return self.view.true_weight(e)
+
+    def _refresh(self) -> None:
+        self.view._sim._refresh_true_weights()
 
     def info_times(self, e: int) -> tuple[float | None, float | None]:
         now = self.view.now()
