@@ -122,6 +122,8 @@ N=48 — схема 6×8 с фазировкой F=1 и выключением �
 ```bash
 py -3 -m orbilink validate --profile full                       # диагностика группировок, все N
 py -3 -m orbilink experiment --name exp0 --profile smoke --dry-run
+py -3 -m orbilink queue --profile research
+py -3 scripts/build_fluid.py
 py -3 -m orbilink experiment --name exp1 --profile smoke         # скрининг S1–S8, seed 0
 py -3 -m orbilink experiment --name exp1 --profile smoke --scenario S3 --method O1 --traffic-model hybrid
 py -3 -m orbilink experiment --name exp1 --profile full --jobs 4 --resume
@@ -131,8 +133,9 @@ py -3 -m orbilink experiment --name exp3 --profile full --protocols results/exp6
 py -3 -m orbilink summarize --results results
 ```
 
-Флаги `experiment`: `--profile smoke|full`, `--seed`, `--n`, `--method`, `--scenario` (повторяемые
+Флаги `experiment`: `--profile smoke|research|full`, `--seed`, `--n`, `--method`, `--scenario` (повторяемые
 фильтры), `--protocols`, `--resume`, `--dry-run`, `--jobs`, `--out`, `--configs`.
+`queue` без `--run` только печатает план. Профиль `research` короче `full` и не подменяет его.
 
 Порядок кампаний: `validate` → `exp0` → `exp1` → `exp7-pilot` → `exp6` (калибровка, пишет
 `results/exp6/<profile>/frozen_protocols.yaml`) → `exp3`, `exp2`, `exp7-final`, `exp4`, `sensitivity`.
@@ -195,7 +198,7 @@ results/
 
 По умолчанию `traffic_model: packet` и `backend: python`: каждый пользовательский пакет — отдельные события. Это эталон сравнения протоколов.
 
-`hybrid` оставляет дискретными HELLO, ACK, рассылку и пробные пакеты. Остальной фон идёт порциями по исходящему ISL. Доля проб задаётся `probe_fraction`, окно склейки — `aggregation_s`. При `probe_fraction: 1` гибрид совпадает с пакетным путём. PDR и задержка в гибриде считаются только по пробам; объём фона пишется отдельно (`fluid_*_bits`) и не выдаётся за пакетный PDR. Режим экспериментальный: Exp0 только скрининг, в полные серии он сам не переносится.
+`hybrid` оставляет дискретными HELLO, ACK, рассылку и пробные пакеты. Пробы берутся из отдельного потока RNG 19. Остальной фон копится в окне `aggregation_s` и уходит порцией по исходящему ISL с разбивкой по назначениям. Проба любого источника не разрывает окно фона остальных источников; перед пробой сбрасывается только уже пришедший фон, чтобы сохранить FIFO. Очередь фона на время передачи считается аналитическим шагом `fluid_step`. При `probe_fraction: 1` гибрид совпадает с пакетным путём. PDR и задержка в гибриде считаются только по пробам; объём фона пишется отдельно (`fluid_*_bits`) и не выдаётся за пакетный PDR. В отличие от статьи Kiddle et al., явные пакеты по-прежнему сериализуются точно. Режим экспериментальный: Exp0 только скрининг, в полные серии он сам не переносится.
 
 `backend: cpp` вызывает необязательный модуль `orbilink._fluid`. Если модуль не собран, команда завершается ошибкой и не подменяет его Python. Исходник шага очереди: `src/orbilink/native/fluid.cpp`. Протоколы остаются в Python.
 

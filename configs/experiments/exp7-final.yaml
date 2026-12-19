@@ -9,7 +9,9 @@ methods: [B1, B2, B3_threshold, B3_periodic, B4, B5, B6, B7, B8, O1, O2]
 series_from: exp7-pilot
 seeds:
   smoke: [200]
+  research: [200, 201, 202]
   full: [200, 201, 202, 203, 204]
 profiles:
   smoke: {warmup_s: 2.0, measure_s: 5.0, drain_s: 1.0, sizes: [48], levels: [J0, J5, F3, K3, X2]}
+  research: {warmup_s: 30.0, measure_s: 60.0, drain_s: 5.0, sizes: [48, 96, 256, 512, 1024], levels: [J0, J1, J3, J5, R0.9, BU3.0, I3, F3, K3, X1], phase_windows: 6}
   full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0, sizes: [48, 96, 256, 512, 1024]}

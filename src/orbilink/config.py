@@ -219,6 +219,8 @@ class ScenarioConfig:
     buffer_bytes: int | None = None
     series: str = ""
     level: str = ""
+    phase_s: float = 0.0
+    window_index: int = 0
 
     def __post_init__(self) -> None:
         if self.traffic_profile not in TRAFFIC_PROFILES:
@@ -248,6 +250,9 @@ class ProfileTiming:
     measure_s: float | None = None
     measure_orbits: float | None = None
     static_measure_s: float | None = None
+    static_failure_measure_s: float | None = None
+    failure_measure_s: float | None = None
+    phase_windows: int | None = None
     sizes: tuple | None = None
     levels: tuple | None = None
 

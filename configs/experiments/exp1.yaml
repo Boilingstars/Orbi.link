@@ -9,9 +9,11 @@ requires_frozen: false
 methods: [B1, B2, B3_threshold, B3_periodic, B4, B5, B6, B7, B8, O1, O2]
 seeds:
   smoke: [0]
+  research: [0]
   full: [0]
 profiles:
   smoke: {warmup_s: 3.0, measure_s: 30.0, drain_s: 2.0}
+  research: {warmup_s: 30.0, measure_s: 120.0, drain_s: 5.0, static_measure_s: 60.0, static_failure_measure_s: 90.0, failure_measure_s: 180.0}
   full: {warmup_s: 30.0, measure_orbits: 1.0, drain_s: 5.0, static_measure_s: 300.0}
 scenario_defaults:
   radio: rf

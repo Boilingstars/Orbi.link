@@ -24,7 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     validate = sub.add_parser("validate", help="constellation and topology diagnostics")
     validate.add_argument("--config", default=None, help="constellations.yaml (default: configs/constellations.yaml)")
     validate.add_argument("--radio", default=None, help="radio YAML (default: configs/radio_rf.yaml)")
-    validate.add_argument("--profile", choices=("smoke", "full"), default="full")
+    validate.add_argument("--profile", choices=("smoke", "research", "full"), default="full")
     validate.add_argument("--n", type=int, action="append", help="restrict to these sizes")
     validate.add_argument("--out", default="results", help="results root")
     validate.set_defaults(handler=_run_validate)
@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     # One experiment campaign.
     experiment = sub.add_parser("experiment", help="run an experiment campaign")
     experiment.add_argument("--name", required=True, help="exp0, exp1, exp7-pilot, exp6, exp3, exp2, exp7-final, exp4, sensitivity")
-    experiment.add_argument("--profile", choices=("smoke", "full"), default="smoke")
+    experiment.add_argument("--profile", choices=("smoke", "research", "full"), default="smoke")
     experiment.add_argument("--seed", type=int, action="append", help="restrict to these seeds")
     experiment.add_argument("--n", type=int, action="append", help="restrict to these sizes")
     experiment.add_argument("--method", action="append", help="restrict to these method ids")
@@ -53,6 +53,18 @@ def build_parser() -> argparse.ArgumentParser:
     summarize = sub.add_parser("summarize", help="rebuild CSV tables and summaries from run outputs")
     summarize.add_argument("--results", default="results")
     summarize.set_defaults(handler=_run_summarize)
+
+    # Plan the research or full programme; a run starts only with --run.
+    queue = sub.add_parser("queue", help="plan or run the campaign order")
+    queue.add_argument("--profile", choices=("smoke", "research", "full"), default="research")
+    queue.add_argument("--jobs", type=int, default=1)
+    queue.add_argument("--out", default="results")
+    queue.add_argument("--resume", action="store_true")
+    queue.add_argument("--run", action="store_true", help="execute the planned stages")
+    queue.add_argument("--traffic-model", choices=("packet", "hybrid"), default=None)
+    queue.add_argument("--backend", choices=("python", "cpp"), default=None)
+    queue.add_argument("--protocols", default=None)
+    queue.set_defaults(handler=_run_queue)
 
     return parser
 
@@ -94,6 +106,29 @@ def _run_experiment(args) -> int:
     )
     print(status["summary_line"])
     return 0 if status["failed"] == 0 else 1
+
+
+def _run_queue(args) -> int:
+    from orbilink.experiments import run_campaign
+
+    names = ("exp0", "exp1", "exp7-pilot", "exp6", "exp3", "exp2", "exp7-final", "exp4")
+    failed = 0
+    for name in names:
+        status = run_campaign(
+            name=name,
+            profile=args.profile,
+            out_root=Path(args.out),
+            protocols_path=args.protocols,
+            resume=args.resume,
+            dry_run=not args.run,
+            jobs=args.jobs,
+            traffic_model=args.traffic_model,
+            backend=args.backend,
+        )
+        print(status["summary_line"])
+        failed += int(status["failed"])
+
+    return 0 if failed == 0 else 1
 
 
 def _run_summarize(args) -> int:

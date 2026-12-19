@@ -50,7 +50,7 @@ results/           run outputs, git-ignored except results/README.md
 ## What must not change silently
 
 - Edge ids: directed edge `2*l` is `u -> v` of link `l`, `2*l + 1` is `v -> u`; the tail owns the edge.
-- RNG streams in `tape.py` and `metrics.py` (traffic 1, orbit 2, interference 3, failures 4, protocol 5, observer 6, metric snapshots 18). A new random draw gets a new stream; reusing one changes every tape.
+- RNG streams in `tape.py` and `metrics.py` (traffic 1, orbit 2, interference 3, failures 4, protocol 5, observer 6, metric snapshots 18, hybrid probes 19). A new random draw gets a new stream; reusing one changes every tape.
 - Event priorities in `events.py`, loss reasons in `packets.py`, column names in `runs.csv` and the `inf`/`NA`/`null` rules.
 - The wire layout: one Orbi.link record of one ISL is 45 bytes in the `abstract` profile.
 - `NodeView` raises `PermissionError` on any edge the node does not own; only `OracleView` (B7) sees the truth.

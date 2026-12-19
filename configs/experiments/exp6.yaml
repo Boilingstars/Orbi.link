@@ -16,10 +16,14 @@ methods: [O1, O2, B3_threshold, B3_periodic, B5, B6]
 seeds:
   smoke: [100]
   smoke_validation: [150]
+  research: [100]
+  research_refine: [101, 102, 103]
+  research_validation: [150, 151, 152, 153, 154]
   full: [100, 101, 102, 103, 104]
   full_validation: [150, 151, 152, 153, 154]
 profiles:
   smoke: {warmup_s: 2.0, measure_s: 5.0, drain_s: 1.0, sizes: [48], levels: [moderate, failures]}
+  research: {warmup_s: 30.0, measure_s: 180.0, drain_s: 5.0, sizes: [48, 96, 256]}
   full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
 scenario_defaults:
   radio: rf

@@ -88,10 +88,9 @@ def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | Non
     campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
                         traffic_model, backend, probe_fraction, aggregation_s)
     if dry_run:
-        result = campaign.dry_run()
         if name == "exp0":
-            result["summary_line"] = "exp0 dry-run counts packet and hybrid pairs; " + result["summary_line"]
-        return result
+            return _dry_run_exp0(campaign)
+        return campaign.dry_run()
 
     if name == "exp0" and traffic_model is None:
         return _run_exp0(campaign, backend, probe_fraction, aggregation_s)
@@ -113,24 +112,86 @@ def _run_exp0(campaign: Campaign, backend, probe_fraction, aggregation_s) -> dic
     return {"summary_line": f"exp0 {campaign.profile}: packet [{packet['summary_line']}]; hybrid [{hybrid['summary_line']}]", "failed": failed}
 
 
+def _dry_run_exp0(campaign: Campaign) -> dict:
+    packet = campaign.dry_run()
+    packet_runs = len(campaign.plan())
+    campaign.ctx.sim = replace(campaign.ctx.sim, traffic_model="hybrid", backend=campaign.ctx.sim.backend,
+                               probe_fraction=campaign.ctx.sim.probe_fraction, aggregation_s=campaign.ctx.sim.aggregation_s)
+    campaign.dir = campaign.out_root / "exp0" / f"{campaign.profile}_hybrid"
+    hybrid = campaign.dry_run()
+    hybrid_runs = len(campaign.plan())
+    total = packet_runs + hybrid_runs
+    return {"summary_line": f"exp0 {campaign.profile} dry-run: {total} runs ({packet_runs} packet + {hybrid_runs} hybrid); {packet['summary_line']}; {hybrid['summary_line']}", "failed": 0}
+
+
+EXP0_TOLERANCE = {
+    "pdr": ("pp", 0.5),
+    "delay_mean_ms": ("rel", 0.05),
+    "delay_p95_ms": ("rel", 0.10),
+    "stretch_mean": ("rel", 0.02),
+    "stretch_violation_eps0.1": ("pp", 0.5),
+    "control_traffic_bps": ("rel", 0.05),
+    "updates_initiated": ("rel", 0.05),
+}
+
+
 def _write_exp0_pairs(out_root: Path, profile: str) -> None:
-    packet_rows = {(r.get("scenario"), r.get("method")): r for r in read_csv(out_root / "exp0" / profile / "runs.csv")} if (out_root / "exp0" / profile / "runs.csv").exists() else {}
+    packet_path = out_root / "exp0" / profile / "runs.csv"
     hybrid_path = out_root / "exp0" / f"{profile}_hybrid" / "runs.csv"
+    packet_rows = {(r.get("scenario"), r.get("method")): r for r in read_csv(packet_path)} if packet_path.exists() else {}
     hybrid_rows = read_csv(hybrid_path) if hybrid_path.exists() else []
     rows = []
     for row in hybrid_rows:
         ref = packet_rows.get((row.get("scenario"), row.get("method")), {})
-        rows.append({
-            "scenario": row.get("scenario"),
-            "method": row.get("method"),
-            "metric": "control_traffic_bps",
-            "packet": ref.get("control_traffic_bps"),
-            "hybrid": row.get("control_traffic_bps"),
-            "status": "inconclusive",
-            "reason": "paired tolerances are applied only after both runs finish; one seed is a screening, not a proof",
-        })
+        for metric, (kind, limit) in EXP0_TOLERANCE.items():
+            packet_v = _as_float(ref.get(metric))
+            hybrid_v = _as_float(row.get(metric))
+            sample = row.get("delivered") or row.get("generated")
+            status, delta, reason = _pair_status(packet_v, hybrid_v, kind, limit, sample)
+            rows.append({
+                "scenario": row.get("scenario"),
+                "method": row.get("method"),
+                "metric": metric,
+                "packet": packet_v,
+                "hybrid": hybrid_v,
+                "delta": delta,
+                "tolerance": limit,
+                "sample": sample,
+                "status": status,
+                "reason": reason,
+            })
 
     write_csv(out_root / "exp0" / profile / "paired_comparison.csv", rows)
+
+
+def _as_float(value):
+    if value in (None, "", "NA", "null"):
+        return None
+
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _pair_status(packet_v, hybrid_v, kind: str, limit: float, sample) -> tuple[str, float | None, str]:
+    if packet_v is None or hybrid_v is None:
+        return "inconclusive", None, "missing metric; absence is not treated as zero error"
+
+    if sample in (None, "", "0", 0, 0.0):
+        return "inconclusive", None, "not enough observations to claim equivalence"
+
+    if packet_v == 0.0:
+        delta = abs(hybrid_v - packet_v)
+        ok = delta <= (limit / 100.0 if kind == "pp" else limit)
+        return ("pass" if ok else "fail"), delta, "zero reference; absolute difference"
+
+    if kind == "pp":
+        delta = abs(hybrid_v - packet_v) * (100.0 if abs(packet_v) <= 1.0 and abs(hybrid_v) <= 1.0 else 1.0)
+    else:
+        delta = abs(hybrid_v - packet_v) / abs(packet_v)
+
+    return ("pass" if delta <= limit else "fail"), delta, "paired screening on one seed"
 
 
 class Context:
@@ -199,12 +260,12 @@ class World:
 
         return OrbitalGeometry(self.graph, self.constellation, self.radio, self.constellation.propagator(arg_lat_offset), self.catalog.dynamic)
 
-    def reference(self, packet_bits: int, processing_s: float) -> dict:
-        key = (packet_bits, processing_s)
+    def reference(self, packet_bits: int, processing_s: float, phase_s: float = 0.0) -> dict:
+        key = (packet_bits, processing_s, phase_s)
         if key not in self._reference:
-            # Nominal capacity and mean hop count of the forecast graph at t = 0.
+            # Nominal capacity and mean hop count of the forecast graph at the window epoch.
             forecast = Forecast(self.graph, self.catalog, self.radio, 1.0, packet_bits, processing_s)
-            forecast.advance(0.0)
+            forecast.advance(phase_s)
             stats = graph_statistics(self.graph.n, forecast.available, self.graph, max_sources=64)
             self._reference[key] = {
                 "sum_capacity_bps": float(sum(c for c, a in zip(forecast.capacities, forecast.available) if a)),
@@ -298,15 +359,21 @@ def build_simulator(world: World, tape: EventTape, sim_cfg: SimConfig, scenario:
 
 def make_tape(sim_cfg: SimConfig, world: World, scenario: ScenarioConfig, seed: int, warmup_s: float, gen_end_s: float, t_end_s: float) -> EventTape:
     data_bits = data_packet_bits(sim_cfg.payload_bytes, sim_cfg.framing_profile)
-    reference = world.reference(data_bits, world.radio.cfg.processing_delay_s)
+    phase_s = float(getattr(scenario, "phase_s", 0.0) or 0.0)
+    reference = world.reference(data_bits, world.radio.cfg.processing_delay_s, phase_s)
     return build_tape(scenario, seed, n=world.graph.n, num_links=world.graph.num_links, period_s=world.period_s, warmup_s=warmup_s,
                       gen_end_s=gen_end_s, t_end_s=t_end_s, packet_bits=data_bits, reference=reference,
-                      active_links_at=world.active_links_at)
+                      active_links_at=lambda t: world.active_links_at(phase_s + t))
 
 
 def resolve_timing(timing: ProfileTiming, scenario: ScenarioConfig, period_s: float) -> tuple[float, float, float]:
-    if not scenario.dynamic and timing.static_measure_s is not None:
+    failed = bool(scenario.scheduled_isl_failures or scenario.scheduled_sat_failures or scenario.isl_failure_rate_per_orbit or scenario.sat_failure_rate_per_orbit)
+    if not scenario.dynamic and failed and timing.static_failure_measure_s is not None:
+        measure = timing.static_failure_measure_s
+    elif not scenario.dynamic and timing.static_measure_s is not None:
         measure = timing.static_measure_s
+    elif failed and timing.failure_measure_s is not None:
+        measure = timing.failure_measure_s
     elif timing.measure_s is not None:
         measure = timing.measure_s
     else:
@@ -400,12 +467,13 @@ class Campaign:
         method_list = methods if methods is not None else self.methods()
 
         # Scenario-major order keeps the per-process world and tape caches warm.
-        return [
+        specs = [
             RunSpec(self.name, self.profile, sc, m, seed, self.timing, phase)
             for sc in scenario_list
             for seed in seed_list
             for m in method_list
         ]
+        return self._expand_research(specs)
 
     def scenarios(self) -> list[ScenarioConfig]:
         f = self.filters
@@ -418,6 +486,25 @@ class Campaign:
                 continue
 
             out.append(sc)
+
+        return out
+
+    def _expand_research(self, specs: list[RunSpec]) -> list[RunSpec]:
+        if self.profile != "research":
+            return specs
+
+        # B7 stays a full run only up to 48 satellites; stretch still uses true paths.
+        kept = [spec for spec in specs if not (spec.method.method_id == "B7" and spec.scenario.n > 48)]
+        windows = self.timing.phase_windows or 1
+        if windows <= 1:
+            return kept
+
+        out = []
+        for spec in kept:
+            period = self.ctx.world(spec.scenario).period_s
+            for w in range(windows):
+                scenario = replace(spec.scenario, phase_s=w * period / windows, window_index=w, id=f"{spec.scenario.id}_W{w}")
+                out.append(replace(spec, scenario=scenario))
 
         return out
 
@@ -519,7 +606,8 @@ class Campaign:
                 "cpu_hours": total_s / 3600.0,
                 "wall_hours_at_jobs": total_s / 3600.0 / self.jobs,
                 "peak_memory_gb": peak / 1e9,
-                "model": "rough per-run cost model in experiments.py (COST_* constants)",
+                "model": "extrapolated from COST_* constants; not a measurement of this version",
+                "measured": False,
             },
             "environment": environment(),
             "runs": runs,
@@ -533,7 +621,7 @@ class Campaign:
         world = self.ctx.world(spec.scenario)
         warmup, measure, drain = resolve_timing(spec.timing, spec.scenario, world.period_s)
         bits = data_packet_bits(self.ctx.sim.payload_bytes, self.ctx.sim.framing_profile)
-        ref = world.reference(bits, world.radio.cfg.processing_delay_s)
+        ref = world.reference(bits, world.radio.cfg.processing_delay_s, float(getattr(spec.scenario, "phase_s", 0.0) or 0.0))
         n = spec.scenario.n
         duration = warmup + measure + drain
 
@@ -544,7 +632,12 @@ class Campaign:
 
         packets = lam * n * (warmup + measure)
         snapshots = measure / self.ctx.sim.snapshot_interval_s
-        seconds = (COST_PER_PACKET_HOP_S * packets * (ref["mean_hops"] + 1) + COST_PER_NODE_SECOND_S * n * duration
+        # The old 40 us constant is not a measurement of this version. Scale from the short local packet baseline.
+        hop = COST_PER_PACKET_HOP_S
+        if self.ctx.sim.traffic_model == "hybrid":
+            hop *= 0.7
+
+        seconds = (hop * packets * (ref["mean_hops"] + 1) + COST_PER_NODE_SECOND_S * n * duration
                    + COST_PER_SNAPSHOT_NODE_S * snapshots * n)
         # Memory: one traffic chunk, per-node state and the per-flow jitter table.
         chunk_packets = lam * n * 10.0
@@ -596,6 +689,9 @@ class HyperparameterSearch:
         self.validation_seeds = self._filter_seeds(seeds.get(f"{campaign.profile}_validation", ()))
 
     def planned_specs(self) -> list[RunSpec]:
+        if self.c.profile == "research":
+            return self._research_planned_specs()
+
         # Families that depend on another family's winner are counted with its base point.
         specs = []
         for fam in self.families:
@@ -611,7 +707,106 @@ class HyperparameterSearch:
 
         return specs
 
+    def _research_planned_specs(self) -> list[RunSpec]:
+        # Screening stays on the research profile. Later stages widen sizes and windows.
+        old_sizes = self.c.filters["sizes"]
+        specs = []
+        self.c.filters["sizes"] = [96]
+        for fam in self.families:
+            specs.extend(self.c.plan(self._candidates(fam, winners={}), seeds=self.calibration_seeds, phase="screening"))
+
+        refine_seeds = list(self.c.exp.seeds.get("research_refine", ()))
+        validate_seeds = list(self.c.exp.seeds.get("research_validation", self.validation_seeds))
+        self.c.filters["sizes"] = [48, 96, 256]
+        refine_timing = replace(self.c.timing, measure_s=600.0, phase_windows=None)
+        validate_timing = replace(self.c.timing, measure_s=60.0, phase_windows=6)
+        for fam in self.families:
+            base = self.c.ctx.protocols.method(fam["base"])
+            for rank in range(2):
+                stand_in = replace(base, method_id=f"{fam['id']}#refine{rank}")
+                specs.extend(replace(spec, timing=refine_timing) for spec in self.c.plan([stand_in], seeds=refine_seeds, phase="refine"))
+
+            selected = replace(base, method_id=f"{fam['id']}#selected")
+            old_timing = self.c.timing
+            self.c.timing = validate_timing
+            specs.extend(self.c.plan([selected], seeds=validate_seeds, phase="validation"))
+            self.c.timing = old_timing
+
+        self.c.filters["sizes"] = old_sizes
+        return specs
+
+    def _run_research(self) -> dict:
+        c = self.c
+        winners: dict[str, dict] = {}
+        kept: dict[str, list] = {}
+        results: list[dict] = []
+        old_sizes = c.filters["sizes"]
+        old_timing = c.timing
+        old_sim = c.ctx.sim
+
+        # Screening: every candidate, N=96, seed 100, 180 s.
+        c.filters["sizes"] = [96]
+        screen_specs = []
+        for fam in self.families:
+            if fam.get("after"):
+                continue
+
+            methods = self._candidates(fam, winners)
+            specs = c.plan(methods, seeds=self.calibration_seeds, phase="screening")
+            screen_specs.extend(specs)
+            results.extend(c.execute(specs))
+            rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
+            scored = self._score(fam, methods, rows)
+            scored.sort(key=lambda row: (row["objective_mean"] is None, row["objective_mean"] if row["objective_mean"] is not None else 1e99))
+            kept[fam["id"]] = scored[:2]
+            winners[fam["id"]] = self._select(scored)
+
+        # O2 starts only after O1 is screened.
+        for fam in self.families:
+            if not fam.get("after"):
+                continue
+
+            methods = self._candidates(fam, winners)
+            specs = c.plan(methods, seeds=self.calibration_seeds, phase="screening")
+            screen_specs.extend(specs)
+            results.extend(c.execute(specs))
+            rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
+            scored = self._score(fam, methods, rows)
+            scored.sort(key=lambda row: (row["objective_mean"] is None, row["objective_mean"] if row["objective_mean"] is not None else 1e99))
+            kept[fam["id"]] = scored[:2]
+            winners[fam["id"]] = self._select(scored)
+
+        # Refinement of two candidates per family.
+        c.filters["sizes"] = [48, 96, 256]
+        c.timing = replace(old_timing, measure_s=600.0, phase_windows=None)
+        refine_seeds = list(c.exp.seeds.get("research_refine", ()))
+        for fam in self.families:
+            methods = [row["method"] for row in kept[fam["id"]]]
+            specs = [replace(spec, timing=c.timing) for spec in c.plan(methods, seeds=refine_seeds, phase="refine")]
+            results.extend(c.execute(specs))
+            rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
+            winners[fam["id"]] = self._select(self._score(fam, methods, rows))
+
+        # Independent check uses packet and does not choose the winner.
+        c.ctx.sim = replace(c.ctx.sim, traffic_model="packet", backend="python")
+        c.timing = replace(old_timing, measure_s=60.0, phase_windows=6)
+        validate_seeds = list(c.exp.seeds.get("research_validation", self.validation_seeds))
+        validation_specs = []
+        for fam in self.families:
+            method = replace(winners[fam["id"]]["method"], method_id=f"{fam['id']}#selected")
+            validation_specs.extend(c.plan([method], seeds=validate_seeds, phase="validation"))
+
+        results.extend(c.execute(validation_specs))
+        c.filters["sizes"] = old_sizes
+        c.timing = old_timing
+        c.ctx.sim = old_sim
+        info = summarize_series(c.dir)
+        return c._finish(results, info)
+
     def run(self) -> dict:
+        if self.c.profile == "research":
+            return self._run_research()
+
         c = self.c
         winners: dict[str, dict] = {}
         candidates: list[dict] = []

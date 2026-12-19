@@ -20,7 +20,6 @@ Conservation: generated = delivered + lost (by reason) + unfinished at the end.
 
 from __future__ import annotations
 
-import hashlib
 import itertools
 import math
 
@@ -36,7 +35,8 @@ from orbilink.packets import ControlPacket, DataPacket, FluidChunk
 from orbilink.queues import LinkTransmitter
 from orbilink.routing import protocol_class
 from orbilink.routing.weights import link_weight
-from orbilink.tape import STREAM_PROTOCOL, STREAM_SNAPSHOT, EventTape, rng_stream
+from orbilink.fluid import fluid_step, fluid_step_cpp
+from orbilink.tape import STREAM_PROBE, STREAM_PROTOCOL, STREAM_SNAPSHOT, EventTape, rng_stream
 from orbilink.topology import CAUSE_GEOMETRY, Forecast, PotentialGraph, TrueNetwork
 
 
@@ -95,10 +95,17 @@ class Simulator:
         self.protocols: list = [None] * graph.n
         self.protocol_rng = rng_stream(seed, STREAM_PROTOCOL)
         self._traffic: tuple = ((), (), ())
+        self._probe = ()
+        self._probe_done: set = set()
+        self._bg_done: set = set()
+        self._pending_bg: list = []
+        self._pending_pos: list = []
         self._traffic_chunk = -1
         self._next_pid = 0
         self._traffic_cursor = 0
+        self.phase_s = float(getattr(scenario, "phase_s", 0.0) or 0.0)
         self.hybrid = sim_cfg.traffic_model == "hybrid" and sim_cfg.probe_fraction < 1.0
+        self._fluid_step = fluid_step_cpp if sim_cfg.backend == "cpp" else fluid_step
         if sim_cfg.backend == "cpp":
             from orbilink.fluid import require_cpp
 
@@ -173,8 +180,8 @@ class Simulator:
         truth, forecast, graph = self.truth, self.forecast, self.graph
 
         # Initial geometry and forecast; neighbour discovery is complete at t = 0.
-        truth.update_geometry(0.0)
-        forecast.advance(0.0)
+        truth.update_geometry(self.phase_s)
+        forecast.advance(self.phase_s)
         if self.scenario.background_interference_ratio > 0.0:
             truth.set_background_interference(self.scenario.background_interference_ratio)
 
@@ -245,8 +252,8 @@ class Simulator:
         protocol.on_init()
 
     def _on_orbit(self, a, b, c) -> None:
-        changes = self.truth.update_geometry(self.t)
-        self.forecast.advance(self.t)
+        changes = self.truth.update_geometry(self.phase_s + self.t)
+        self.forecast.advance(self.phase_s + self.t)
         self._apply_changes(changes)
         self._refresh_true_weights()
         self.observer.on_orbit_step(self)
@@ -398,14 +405,19 @@ class Simulator:
         del view.timers[key]
         self.protocols[node].on_timer(key)
 
-    def _on_fluid(self, end, b, c) -> None:
-        self._inject_background(self._traffic_cursor, end)
-        self._traffic_cursor = end
-        self._arm_traffic()
+    def _on_fluid(self, until_t, b, c) -> None:
+        self._flush_background(float(until_t))
+        times, _, _ = self._traffic
+        if self._traffic_cursor >= len(times):
+            self._load_traffic_chunk(self._traffic_chunk + 1)
 
     def _on_generate(self, index, b, c) -> None:
         times, sources, destinations = self._traffic
         src, dst = sources[index], destinations[index]
+
+        if self.hybrid:
+            # Only this source flushes: a probe must not split every other source's window.
+            self._flush_background(self.t, sources[index])
 
         # Create the payload packet and tag it with its measurement cohort.
         pkt = DataPacket(self._next_pid, src, dst, self.data_bits, self.payload_bits, self.t, self.cfg.ttl_hops)
@@ -419,10 +431,11 @@ class Simulator:
         else:
             self._forward(pkt, src)
 
-        # Next arrival of this chunk, or the first one of the next non-empty chunk.
         if self.hybrid:
-            self._traffic_cursor = index + 1
-            self._arm_traffic()
+            self._probe_done.add(index)
+            self._advance_traffic_cursor()
+            if self._traffic_cursor >= len(times):
+                self._load_traffic_chunk(self._traffic_chunk + 1)
         elif index + 1 < len(times):
             self.queue.push(times[index + 1], Ev.GENERATE, index + 1)
         else:
@@ -434,55 +447,102 @@ class Simulator:
             times, sources, destinations = traffic.chunk(k)
             if times.size:
                 self._traffic = (times.tolist(), sources.tolist(), destinations.tolist())
+                self._probe = self._probe_mask(k, times.size)
+                self._probe_done = set()
+                self._bg_done = set()
+                self._pending_bg = [[] for _ in range(self.graph.n)]
+                self._pending_pos = [0] * self.graph.n
+                for i, src in enumerate(self._traffic[1]):
+                    if not self._probe[i]:
+                        self._pending_bg[src].append(i)
+
                 self._traffic_chunk = k
                 self._traffic_cursor = 0
                 if self.hybrid:
-                    self._arm_traffic()
+                    self._schedule_hybrid_chunk()
                 else:
                     self.queue.push(self._traffic[0][0], Ev.GENERATE, 0)
                 return
 
             k += 1
 
-    def _arm_traffic(self) -> None:
+    def _schedule_hybrid_chunk(self) -> None:
         times, _, _ = self._traffic
-        cursor = self._traffic_cursor
-        if cursor >= len(times):
+        if not times:
             self._load_traffic_chunk(self._traffic_chunk + 1)
             return
 
-        if self._is_probe(cursor):
-            self.queue.push(times[cursor], Ev.GENERATE, cursor)
-            return
+        # Probes stay on their own times. Background of one window is flushed together.
+        for i, t in enumerate(times):
+            if self._probe[i]:
+                self.queue.push(t, Ev.GENERATE, i)
 
-        # Batch consecutive background packets of one aggregation window, then stop before a probe.
-        end = cursor + 1
-        window = math.floor(times[cursor] / self.cfg.aggregation_s)
-        while end < len(times) and not self._is_probe(end) and math.floor(times[end] / self.cfg.aggregation_s) == window:
-            end += 1
+        window = math.floor(times[0] / self.cfg.aggregation_s)
+        last = times[0]
+        for t in times[1:]:
+            current = math.floor(t / self.cfg.aggregation_s)
+            if current != window:
+                self.queue.push(last, Ev.FLUID, last)
+                window = current
 
-        self.queue.push(times[end - 1], Ev.FLUID, end)
+            last = t
 
-    def _is_probe(self, index: int) -> bool:
+        self.queue.push(last, Ev.FLUID, last)
+
+    def _flush_background(self, until_t: float, src: int | None = None) -> None:
+        times, _, _ = self._traffic
+        sources = [src] if src is not None else range(self.graph.n)
+        ids = []
+        for node in sources:
+            pos = self._pending_pos[node]
+            pending = self._pending_bg[node]
+            while pos < len(pending) and times[pending[pos]] <= until_t + 1e-15:
+                ids.append(pending[pos])
+                pos += 1
+
+            self._pending_pos[node] = pos
+
+        if ids:
+            self._inject_indices(ids)
+            self._bg_done.update(ids)
+
+        self._advance_traffic_cursor()
+
+    def _advance_traffic_cursor(self) -> None:
+        times, _, _ = self._traffic
+        cursor = self._traffic_cursor
+        while cursor < len(times) and ((self._probe[cursor] and cursor in self._probe_done) or cursor in self._bg_done):
+            cursor += 1
+
+        self._traffic_cursor = cursor
+
+    def _probe_mask(self, chunk: int, count: int) -> tuple:
         if not self.hybrid:
-            return True
+            return (True,) * count
 
-        # Stable in the seed and the packet index; the traffic RNG stream is untouched.
-        digest = hashlib.blake2b(f"{self.seed}:{self._traffic_chunk}:{index}".encode(), digest_size=8).digest()
-        return int.from_bytes(digest, "little") / 2**64 < self.cfg.probe_fraction
+        # Dedicated probe stream: the traffic tape itself is unchanged.
+        rng = np.random.default_rng([int(self.seed), STREAM_PROBE, int(chunk)])
+        return tuple(bool(x) for x in (rng.random(count) < self.cfg.probe_fraction))
 
     def _inject_background(self, start: int, end: int) -> None:
-        times, sources, destinations = self._traffic
-        groups: dict = {}
-        for i in range(start, end):
-            groups.setdefault((sources[i], destinations[i]), []).append(i)
+        self._inject_indices([i for i in range(start, end) if not self._probe[i]])
 
-        for (src, dst), ids in groups.items():
-            payload = self.payload_bits * len(ids)
-            bits = self.data_bits * len(ids)
+    def _inject_indices(self, ids: list) -> None:
+        times, sources, destinations = self._traffic
+        by_src: dict = {}
+        for i in ids:
+            by_src.setdefault(sources[i], []).append(i)
+
+        for src, ids in by_src.items():
             birth = times[ids[0]]
             cohort = self.warmup_end <= birth < self.measure_end
-            chunk = FluidChunk(src, {dst: payload}, bits, payload, birth, self.cfg.ttl_hops, cohort)
+            payload = self.payload_bits * len(ids)
+            bits = self.data_bits * len(ids)
+            volumes: dict = {}
+            for i in ids:
+                volumes[destinations[i]] = volumes.get(destinations[i], 0.0) + self.payload_bits
+
+            chunk = FluidChunk(src, volumes, bits, payload, birth, self.cfg.ttl_hops, cohort)
             self.observer.on_fluid_generated(chunk)
             if not self.node_up[src]:
                 self._drop_fluid(chunk, "src_down")
@@ -603,6 +663,10 @@ class Simulator:
         if not pkt.is_control:
             pkt.queue_s += self.t - pkt.enq_t
             pkt.ser_s += duration
+
+        # Background volume drains by the analytic queue step over the same air time.
+        if getattr(pkt, "fluid", False):
+            self._fluid_step(0.0, rate, float(pkt.bits), float(self.buffer_bits), duration)
 
         tx.busy = True
         tx.current = pkt

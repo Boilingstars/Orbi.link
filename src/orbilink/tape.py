@@ -5,8 +5,9 @@ interference episodes and the true-vs-catalog orbit error. Every method of a sce
 and seed reads the same tape; queues, control traffic and routes are never on it.
 
 Separate RNG streams (seed, stream): traffic 1, orbit error 2, interference 3,
-failures 4, protocol 5, metric snapshots 18. A stream depends on the seed only, so the same failure times
+failures 4, protocol 5, metric snapshots 18, hybrid probes 19. A stream depends on the seed only, so the same failure times
 are reused across load levels with equal failure rates (common random numbers).
+A phase window uses the same streams with a fragment index; fragment 0 keeps the original draws.
 
 Traffic is a deterministic stream, not a stored list: chunk k covers
 [k * chunk_s, (k + 1) * chunk_s) and draws from its own generator (seed, 1, k), so a run
@@ -40,6 +41,7 @@ STREAM_INTERFERENCE = 3
 STREAM_FAILURES = 4
 STREAM_PROTOCOL = 5
 STREAM_SNAPSHOT = 18
+STREAM_PROBE = 19
 TRAFFIC_CHUNK_S = 10.0
 
 
@@ -103,7 +105,8 @@ class TrafficStream:
     """Payload arrivals (time, source, destination) in deterministic chunks."""
 
     def __init__(self, seed: int, n: int, lam_node: float, gen_end_s: float, burst_multiplier: float, burst_period_s: float,
-                 profile: str, hotspot_fraction: float, hotspot_count: int, chunk_s: float = TRAFFIC_CHUNK_S) -> None:
+                 profile: str, hotspot_fraction: float, hotspot_count: int, chunk_s: float = TRAFFIC_CHUNK_S,
+                 fragment: int = 0) -> None:
         self.seed = seed
         self.n = n
         self.lam_node = lam_node
@@ -113,8 +116,10 @@ class TrafficStream:
         self.profile = profile
         self.hotspot_fraction = hotspot_fraction
         self.chunk_s = chunk_s
+        self.fragment = int(fragment)
         self.num_chunks = int(math.ceil(gen_end_s / chunk_s)) if gen_end_s > 0 else 0
-        hot_rng = np.random.default_rng([int(seed), STREAM_TRAFFIC, 1_000_000])
+        hot_key = 1_000_000 if self.fragment == 0 else 1_000_000 + self.fragment * 10_000_000
+        hot_rng = np.random.default_rng([int(seed), STREAM_TRAFFIC, hot_key])
         self.hotspots = np.sort(hot_rng.choice(n, size=min(hotspot_count, n), replace=False)) if profile == "hotspot" else np.zeros(0, dtype=int)
 
     def chunk(self, k: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -124,7 +129,8 @@ class TrafficStream:
             return np.zeros(0), np.zeros(0, dtype=np.int32), np.zeros(0, dtype=np.int32)
 
         # Network-wide count on the "on" clock, uniform times there, mapped back to real time.
-        rng = np.random.default_rng([int(self.seed), STREAM_TRAFFIC, int(k)])
+        chunk_key = int(k) if self.fragment == 0 else self.fragment * 10_000_000 + int(k)
+        rng = np.random.default_rng([int(self.seed), STREAM_TRAFFIC, chunk_key])
         mult = self.burst_multiplier
         on_a, on_b = self._on_clock(a), self._on_clock(b)
         count = rng.poisson(self.lam_node * self.n * mult * (on_b - on_a))
@@ -159,6 +165,7 @@ class TrafficStream:
             "hotspot_fraction": self.hotspot_fraction,
             "hotspots": self.hotspots.tolist(),
             "chunk_s": self.chunk_s,
+            "fragment": self.fragment,
         }
 
     def _on_clock(self, t: float) -> float:
@@ -174,11 +181,12 @@ def build_tape(scenario: ScenarioConfig, seed: int, *, n: int, num_links: int, p
     # Per-node Poisson intensity: given directly, or from the normalised offered load.
     rho_scale = reference["sum_capacity_bps"] / (n * packet_bits * reference["mean_hops"])
     lam_node = scenario.lambda_node_pkt_s if scenario.lambda_node_pkt_s is not None else scenario.rho * rho_scale
+    fragment = int(getattr(scenario, "window_index", 0) or 0)
     traffic = TrafficStream(seed, n, lam_node, gen_end_s, scenario.burst_multiplier, scenario.burst_period_s,
-                            scenario.traffic_profile, scenario.hotspot_fraction, scenario.hotspot_count)
+                            scenario.traffic_profile, scenario.hotspot_fraction, scenario.hotspot_count, fragment=fragment)
 
     # Unplanned failures from hazards, plus explicitly scheduled ones.
-    failures_rng = rng_stream(seed, STREAM_FAILURES)
+    failures_rng = rng_stream(seed, STREAM_FAILURES) if fragment == 0 else np.random.default_rng([int(seed), STREAM_FAILURES, fragment])
     isl = _poisson_intervals(failures_rng, num_links, scenario.isl_failure_rate_per_orbit / period_s,
                              scenario.isl_failure_duration_frac * period_s, t_end_s)
     sat = _poisson_intervals(failures_rng, n, scenario.sat_failure_rate_per_orbit / period_s,

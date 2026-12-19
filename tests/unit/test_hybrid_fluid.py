@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+import orbilink.fluid as fluid
 from orbilink.fluid import fluid_step, fluid_step_cpp, require_cpp
 
 
@@ -47,3 +48,20 @@ def test_zero_probes_leave_packet_metrics_unavailable(make_world, run_sim, sim_c
     assert result["pdr"] is None
     assert result["fluid_generated_bits"] > 0
     assert result["fluid_delivered_bits"] + result["fluid_lost_bits"] <= result["fluid_generated_bits"] + 1e-6
+
+
+def test_hybrid_background_uses_the_analytic_step(make_world, run_sim, sim_cfg):
+    world = make_world(2, [(0, 1)], 1.0e6)
+    cfg = replace(sim_cfg, traffic_model="hybrid", probe_fraction=0.0, aggregation_s=0.05)
+    before = fluid.FLUID_STEPS
+    run_sim(world, "B4", packets=[(1.10, 0, 1), (1.12, 0, 1), (1.20, 0, 1)], windows=(1.0, 1.0, 0.5), sim=cfg)
+    assert fluid.FLUID_STEPS > before
+
+
+def test_probe_fraction_one_keeps_the_packet_path(make_world, run_sim, sim_cfg):
+    world = make_world(2, [(0, 1)], 1.0e6)
+    packets = [(1.1, 0, 1), (1.2, 0, 1)]
+    packet = run_sim(world, "B4", packets=packets, windows=(1.0, 1.0, 0.5))
+    hybrid = run_sim(world, "B4", packets=packets, windows=(1.0, 1.0, 0.5), sim=replace(sim_cfg, traffic_model="hybrid", probe_fraction=1.0))
+    assert hybrid.observer.result["generated"] == packet.observer.result["generated"]
+    assert hybrid.observer.result["events_processed"] == packet.observer.result["events_processed"]
