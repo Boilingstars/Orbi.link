@@ -109,16 +109,26 @@ class OrbiLinkProtocol(RoutingProtocol):
             # Weight residual against the last announced residual, strictly above theta.
             kind, value = self._weight_residual(e, a)
             period = self._period_s(e)
+            recovered = bool(a) and st.weight_kind == WEIGHT_NONE and st.t_weight > -math.inf
             if kind != WEIGHT_NONE:
-                self.threshold.observe(e, kind, value, now, new_interval)
+                self.threshold.observe(e, kind, value, now, new_interval, recovered=recovered)
                 theta = self.threshold.value(e)
                 period = self._period_s(e)
                 moved = kind != st.weight_kind or abs(value - st.value) > theta
                 stale = now - st.t_weight >= period
                 send = send or moved or stale
 
+            # A shorter period must move the deadline even when this observation sends nothing.
             if not send:
-                continue
+                if kind != WEIGHT_NONE and st.t_weight > -math.inf:
+                    remain = st.t_weight + period - now
+                    if remain <= 0.0:
+                        send = True
+                    else:
+                        view.set_timer(remain, (TIMER_WEIGHT, e))
+
+                if not send:
+                    continue
 
             entries.append(EdgeEntry(e, da, kind, interval, value))
             st.da, st.t_avail = da, now
@@ -267,7 +277,7 @@ class FixedThreshold:
     def on_timer(self, protocol: OrbiLinkProtocol) -> None:
         pass
 
-    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool) -> None:
+    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool, recovered: bool = False) -> None:
         pass
 
 
@@ -349,7 +359,7 @@ class AdaptiveThreshold:
         view.record_time("threshold_update_s", time.perf_counter() - started)
         view.set_timer(self.feature_interval_s, TIMER_FEATURES)
 
-    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool) -> None:
+    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool, recovered: bool = False) -> None:
         pass
 
 
@@ -388,11 +398,12 @@ class DualAdaptiveThreshold(AdaptiveThreshold):
     def period_of(self, e: int) -> float:
         return self.period.get(e, self.period0_s)
 
-    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool) -> None:
-        # Reset the speed history when the prediction interval or the weight type changes.
-        if new_interval or self._kind.get(e) not in (None, kind):
+    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool, recovered: bool = False) -> None:
+        # Reset the speed history when the prediction interval, weight type or ISL recovery changes.
+        if new_interval or recovered or self._kind.get(e) not in (None, kind):
             self.speed[e] = 0.0
             self._residual_t[e] = -math.inf
+            self.period[e] = self.period0_s
 
         self._kind[e] = kind
         prev_t = self._residual_t.get(e, -math.inf)

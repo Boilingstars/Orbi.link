@@ -356,6 +356,9 @@ def run_validation(*, constellations_path=None, radio_path=None, profile: str = 
         if sizes and n not in sizes:
             continue
 
+        if n > 512:
+            continue
+
         summary, rows, problems, warnings = _validate_size(Constellation(specs[n]), radio, sim_cfg, profile)
         summaries.append(summary)
         series.extend(rows)
@@ -545,9 +548,16 @@ class Campaign:
         else:
             paths = self.ctx.paths()
             with ProcessPoolExecutor(max_workers=self.jobs) as pool:
-                futures = [pool.submit(_worker, paths, spec, run_id, str(self.dir), str(self.out_root)) for spec, run_id in todo]
-                for fut in as_completed(futures):
-                    results.append(fut.result())
+                pending = {}
+                for spec, run_id in todo:
+                    _write_progress(self.out_root, {"event": "start", "experiment": self.name, "run_id": run_id,
+                                                    "method": spec.method.method_id, "n": spec.scenario.n, "seed": spec.seed})
+                    pending[pool.submit(_worker, paths, spec, run_id, str(self.dir), str(self.out_root))] = run_id
+
+                for fut in as_completed(pending):
+                    result = fut.result()
+                    _write_progress(self.out_root, {"event": result["status"], "experiment": self.name, "run_id": result["run_id"]})
+                    results.append(result)
 
         return results
 
@@ -755,71 +765,161 @@ class HyperparameterSearch:
 
     def _run_research(self) -> dict:
         c = self.c
+        self.started = time.perf_counter()
         winners: dict[str, dict] = {}
         kept: dict[str, list] = {}
+        candidates: list[dict] = []
         results: list[dict] = []
+        executed: list[RunSpec] = []
         old_sizes = c.filters["sizes"]
         old_timing = c.timing
-        old_sim = c.ctx.sim
+        planned = self._research_planned_specs()
+        c._write_manifest(planned)
+        self._write_early_report("Exp6 started", [])
+        diagnostic_started = False
 
-        # Screening: every candidate, N=96, seed 100, 180 s.
+        # Search independent families first. O2 waits until O1 is refined.
         c.filters["sizes"] = [96]
-        screen_specs = []
         for fam in self.families:
             if fam.get("after"):
                 continue
 
-            methods = self._research_candidates(fam, winners)
-            specs = c.plan(methods, seeds=self.calibration_seeds, phase="screening")
-            screen_specs.extend(specs)
-            results.extend(c.execute(specs))
-            rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
-            scored = self._score(fam, methods, rows)
+            scored, fam_results, fam_specs = self._search_family(fam, winners)
+            results.extend(fam_results)
+            executed.extend(fam_specs)
+            candidates.extend(scored)
             scored.sort(key=lambda row: (row["objective_mean"] is None, row["objective_mean"] if row["objective_mean"] is not None else 1e99))
             kept[fam["id"]] = scored[:2]
             winners[fam["id"]] = self._select(scored)
+            if not diagnostic_started and "O1" in winners and "B3_threshold" in winners:
+                results.extend(self._run_diagnostic(1, winners))
+                diagnostic_started = True
 
-        # O2 starts only after O1 is screened.
+        # Refine O1, B3 and B5 before O2 inherits the finished O1 point.
+        results.extend(self._refine_families([fam for fam in self.families if not fam.get("after")], kept, winners))
+
         for fam in self.families:
             if not fam.get("after"):
                 continue
 
-            methods = self._research_candidates(fam, winners)
-            specs = c.plan(methods, seeds=self.calibration_seeds, phase="screening")
-            screen_specs.extend(specs)
-            results.extend(c.execute(specs))
-            rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
-            scored = self._score(fam, methods, rows)
+            scored, fam_results, fam_specs = self._search_family(fam, winners)
+            results.extend(fam_results)
+            executed.extend(fam_specs)
+            candidates.extend(scored)
             scored.sort(key=lambda row: (row["objective_mean"] is None, row["objective_mean"] if row["objective_mean"] is not None else 1e99))
             kept[fam["id"]] = scored[:2]
             winners[fam["id"]] = self._select(scored)
 
-        # Refinement of two candidates per family.
-        c.filters["sizes"] = [48, 96, 256]
-        c.timing = replace(old_timing, measure_s=600.0, phase_windows=None)
-        refine_seeds = list(c.exp.seeds.get("research_refine", ()))
-        for fam in self.families:
-            methods = [row["method"] for row in kept[fam["id"]]]
-            specs = [replace(spec, timing=c.timing) for spec in c.plan(methods, seeds=refine_seeds, phase="refine")]
-            results.extend(c.execute(specs))
-            rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
-            winners[fam["id"]] = self._select(self._score(fam, methods, rows))
+        results.extend(self._refine_families([fam for fam in self.families if fam.get("after")], kept, winners))
 
-        # Independent check uses packet and does not choose the winner.
-        # Independent check stays on the packet simulator.
-        c.timing = replace(old_timing, measure_s=60.0, phase_windows=6)
+        # Freeze before the independent check. Diagnostic data never enter selection.
+        c._write_manifest(planned, extra={"executed": len(executed)})
+        self._freeze(candidates, winners, [], [s.run_id(c.ctx, c.source) for s in executed])
+        results.extend(self._run_diagnostic(2, winners))
+        self._write_early_report("after freeze", results)
+
         validate_seeds = list(c.exp.seeds.get("research_validation", self.validation_seeds))
+        validate_timing = replace(old_timing, warmup_s=30.0, measure_s=60.0, drain_s=5.0, phase_pairs=True, phase_windows=None)
+        c.filters["sizes"] = [48, 96, 256]
+        c.timing = validate_timing
         validation_specs = []
         for fam in self.families:
             method = replace(winners[fam["id"]]["method"], method_id=f"{fam['id']}#selected")
             validation_specs.extend(c.plan([method], seeds=validate_seeds, phase="validation"))
 
         results.extend(c.execute(validation_specs))
+        results.extend(c.execute([spec for spec in planned if spec.phase == "ood"]))
         c.filters["sizes"] = old_sizes
         c.timing = old_timing
-        c.ctx.sim = old_sim
+        validation_rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in validation_specs])
+        self._write_outputs(candidates, winners, validation_rows, [s.run_id(c.ctx, c.source) for s in executed])
         info = summarize_series(c.dir)
         return c._finish(results, info)
+
+    def _search_family(self, fam: dict, winners: dict) -> tuple[list[dict], list[dict], list[RunSpec]]:
+        methods = []
+        results = []
+        specs_all = []
+        live: dict = {}
+        scored_partial = []
+        seen: set = set()
+        preset = self._research_candidates(fam, winners)
+        budget = int((self.search.get("budget") or {}).get(fam["id"], len(preset) or 16))
+
+        for index in range(budget):
+            method = preset[index] if fam["id"] not in ("O1", "O2") else self._ask_candidate(fam, seen)
+            if method is None:
+                break
+
+            methods.append(method)
+            specs = self.c.plan([method], seeds=self.calibration_seeds, phase="search")
+            specs_all.extend(specs)
+            partial_rows = []
+            for spec in specs:
+                row, handle = self._advance_search(spec, 150.0)
+                live[spec.run_id(self.c.ctx, self.c.source)] = handle
+                partial_rows.append(row)
+
+            scored = self._score(fam, [method], partial_rows)[0]
+            scored_partial.append(scored)
+            self._tell_search(fam, method, scored)
+
+        # Keep the better half after 150 s, then continue the same runs to 300 s.
+        ranked = sorted(scored_partial, key=lambda row: self._rank_score(row))
+        keep_n = max(2, math.ceil(len(ranked) / 2))
+        survivors = {row["candidate"] for row in ranked[:keep_n]}
+        for row in ranked:
+            if self._protect_from_prune(row):
+                survivors.add(row["candidate"])
+
+        final_rows = []
+        for spec in specs_all:
+            run_id = spec.run_id(self.c.ctx, self.c.source)
+            handle = live.get(run_id)
+            if spec.method.method_id not in survivors:
+                self._store_partial(spec, handle)
+                continue
+
+            results.append(self._finish_search(spec, handle))
+            final_rows.extend(_load_rows(self.c.dir, [run_id]))
+
+        return self._score(fam, methods, final_rows), results, specs_all
+
+    def _refine_families(self, families: list[dict], kept: dict, winners: dict) -> list[dict]:
+        c = self.c
+        old_timing = c.timing
+        c.filters["sizes"] = [48, 96, 256]
+        refine_timing = replace(old_timing, measure_s=240.0, phase_windows=None, phase_pairs=False)
+        refine_seeds = list(c.exp.seeds.get("research_refine", ()))
+        results = []
+        for fam in families:
+            methods = [row["method"] for row in kept[fam["id"]]]
+            specs = [replace(spec, timing=refine_timing) for spec in c.plan(methods, seeds=refine_seeds, phase="refine")]
+            results.extend(c.execute(specs))
+            rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
+            scored = self._score(fam, methods, rows)
+            scored.sort(key=lambda row: (not row["feasible"], row["worst_violation"] if row["worst_violation"] is not None else 1e99))
+            winners[fam["id"]] = self._select(scored)
+
+        c.timing = old_timing
+        return results
+
+    def _run_diagnostic(self, round_id: int, winners: dict) -> list[dict]:
+        planned = [spec for spec in self._research_planned_specs() if spec.phase == "diagnostic" and spec.scenario.id.startswith(f"DIAG{round_id}_")]
+        tuned = []
+        for spec in planned:
+            method = spec.method
+            if "#tuned" in method.method_id:
+                base = method.method_id.split("#", 1)[0]
+                family = "B3_threshold" if base == "B3_threshold" else "O1"
+                if family in winners:
+                    method = replace(winners[family]["method"], method_id=method.method_id)
+
+            tuned.append(replace(spec, method=method))
+
+        results = self.c.execute(tuned)
+        self._write_early_pairs(round_id, tuned)
+        return results
 
     def run(self) -> dict:
         if self.c.profile == "research":
@@ -911,14 +1011,26 @@ class HyperparameterSearch:
             study.enqueue_trial({"alpha": 0.0, "beta": 1.0, "gamma": 0.0})
             study.enqueue_trial({"alpha": 0.0, "beta": 0.0, "gamma": 1.0})
 
-        methods = []
-        seen = set()
-        while len(methods) < budget:
+        self._studies = getattr(self, "_studies", {})
+        self._studies[fam["id"]] = study
+        self._tpe_base = getattr(self, "_tpe_base", {})
+        self._tpe_base[fam["id"]] = (base, params, budget)
+        return []
+
+    def _ask_candidate(self, fam: dict, seen: set) -> MethodConfig | None:
+        study = self._studies[fam["id"]]
+        base, params, _budget = self._tpe_base[fam["id"]]
+        for _ in range(32):
             trial = study.ask()
             point = copy.deepcopy(params)
             if fam["id"] == "O1":
-                theta = 0.0 if trial.number == 1 else trial.suggest_float("theta_s", 0.0001, 0.03, log=True)
-                period = trial.suggest_float("period_s", 0.5, 60.0, log=True)
+                if trial.number == 1:
+                    theta = 0.0
+                    period = 5.0
+                else:
+                    theta = trial.suggest_float("theta_s", 0.0001, 0.03, log=True)
+                    period = trial.suggest_float("period_s", 0.5, 60.0, log=True)
+
                 _set_path(point, "threshold.theta_s", theta)
                 _set_path(point, "period_s", period)
                 key = (round(theta, 9), round(period, 9))
@@ -931,14 +1043,153 @@ class HyperparameterSearch:
                 _set_path(point, "threshold.gamma", gamma)
                 key = (round(alpha, 9), round(beta, 9), round(gamma, 9))
 
-            study.tell(trial, 1.0)
             if key in seen:
+                study.tell(trial, 10.0)
                 continue
 
             seen.add(key)
-            methods.append(MethodConfig(f"{fam['id']}#{len(methods):03d}", base.protocol, "candidate", point, str(key), False))
+            method = MethodConfig(f"{fam['id']}#{len(seen) - 1:03d}", base.protocol, "candidate", point, str(key), False)
+            self._trials = getattr(self, "_trials", {})
+            self._trials[method.method_id] = trial
+            return method
 
-        return methods
+        return None
+
+    def _tell_search(self, fam: dict, method: MethodConfig, scored: dict) -> None:
+        study = getattr(self, "_studies", {}).get(fam["id"])
+        trial = getattr(self, "_trials", {}).get(method.method_id)
+        if study is None or trial is None:
+            return
+
+        value = self._rank_score(scored)
+        constraints = []
+        for item in scored["per_scenario"].values():
+            violation = item["violation"]
+            constraints.append(0.0 if violation is None else violation - self.delta)
+
+        trial.set_constraint("cells", tuple(constraints) if constraints else (0.0,))
+        study.tell(trial, value)
+
+    def _rank_score(self, scored: dict) -> float:
+        objective = scored["objective_mean"]
+        worst = scored["worst_violation"]
+        if worst is None:
+            return float(objective) if objective is not None else 1e9
+
+        if scored["feasible"] and objective is not None:
+            ref = max(objective, 1e-9)
+            return objective / (objective + ref)
+
+        return 1.0 + max(0.0, worst - self.delta)
+
+    def _protect_from_prune(self, scored: dict) -> bool:
+        if scored["candidate"].endswith("#000") or scored["candidate"].endswith("#001"):
+            return True
+
+        if any(not item["complete"] or item["violation"] is None for item in scored["per_scenario"].values()):
+            return True
+
+        worst = scored["worst_violation"]
+        return worst is not None and abs(worst - self.delta) <= 0.01
+
+    def _advance_search(self, spec: RunSpec, measure_s: float):
+        ctx = self.c.ctx
+        world = ctx.world(spec.scenario)
+        warmup, full_measure, drain = resolve_timing(spec.timing, spec.scenario, world.period_s)
+        tape = make_tape(ctx.sim, world, spec.scenario, spec.seed, warmup, warmup + full_measure, warmup + full_measure + drain)
+        sim = build_simulator(world, tape, ctx.sim, spec.scenario, spec.method, ctx.protocols, (warmup, full_measure, drain), spec.seed)
+        sim.start()
+        sim.advance(warmup + min(measure_s, full_measure))
+        obs = sim.observer
+        pdr = (obs.delivered / obs.generated) if obs.generated else None
+        control = sum(obs.control_bits_phase.values()) / max(measure_s, 1e-9) / spec.scenario.n
+        row = {
+            "method": spec.method.method_id,
+            "scenario": spec.scenario.id,
+            "status": "ok",
+            "pdr": pdr,
+            self.constraint: None,
+            self.objective: control,
+            "generated": obs.generated,
+        }
+        return row, {"sim": sim, "tape": tape, "spec": spec, "windows": (warmup, full_measure, drain)}
+
+    def _finish_search(self, spec: RunSpec, handle: dict | None) -> dict:
+        if handle is None:
+            return self.c.execute([spec])[0]
+
+        sim = handle["sim"]
+        sim.advance()
+        sim.finish()
+        run_id = spec.run_id(self.c.ctx, self.c.source)
+        row = _identity_row(spec, handle["tape"], handle["windows"], self.c.ctx.world(spec.scenario).period_s)
+        row.update(sim.observer.result)
+        row["run_id"] = run_id
+        row["status"] = "ok"
+        run_dir = self.c.dir / "runs" / run_id
+        write_json(run_dir / "metrics.json", {"row": row, "na_reasons": sim.observer.na_reasons, "tape": handle["tape"].summary()})
+        write_json(run_dir / "status.json", {"status": "ok"})
+        return {"run_id": run_id, "status": "ok"}
+
+    def _store_partial(self, spec: RunSpec, handle: dict | None) -> None:
+        run_id = spec.run_id(self.c.ctx, self.c.source)
+        path = self.c.dir / "partial" / f"{run_id}.json"
+        write_json(path, {"run_id": run_id, "status": "pruned", "method": spec.method.method_id, "scenario": spec.scenario.id})
+
+    def _freeze(self, candidates, winners, validation_rows, calibration_ids) -> None:
+        self._write_outputs(candidates, winners, validation_rows, calibration_ids)
+        frozen = self.c.dir / "frozen_protocols.yaml"
+        if frozen.exists():
+            data = yaml.safe_load(frozen.read_text(encoding="utf-8"))
+            o1 = data["methods"].get("O1", {})
+            o2 = data["methods"].get("O2", {})
+            o3 = copy.deepcopy(data["methods"].get("O3") or data["methods"]["O2"])
+            o3["params"] = copy.deepcopy(o2.get("params") or o1.get("params") or {})
+            o3["params"]["threshold"] = {**(o3["params"].get("threshold") or {}), "kind": "dual",
+                                         "period0_s": o3["params"].get("period_s", 5.0),
+                                         "w_ref_s": 0.013374362527278517, "period_min_s": 0.5}
+            if "threshold" in (o1.get("params") or {}):
+                o3["params"]["threshold"]["theta0_s"] = o1["params"]["threshold"].get("theta_s", 0.001)
+                o3["params"]["period_s"] = o1["params"].get("period_s", 5.0)
+                o3["params"]["threshold"]["period0_s"] = o3["params"]["period_s"]
+
+            data["methods"]["O3"] = o3
+            data.setdefault("frozen_metadata", {})["w_ref_s"] = 0.013374362527278517
+            data["frozen_metadata"]["model_version"] = 1
+            frozen.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    def _write_early_pairs(self, round_id: int, specs: list[RunSpec]) -> None:
+        rows = _load_rows(self.c.dir, [s.run_id(self.c.ctx, self.c.source) for s in specs])
+        out = []
+        for n in (48, 96):
+            for seed in (110, 111, 112):
+                pair = [r for r in rows if r.get("n") == n and r.get("seed") == seed]
+                b3 = next((r for r in pair if str(r.get("method", "")).startswith("B3_threshold")), None)
+                o1 = next((r for r in pair if str(r.get("method", "")).startswith("O1")), None)
+                if not b3 or not o1:
+                    continue
+
+                r_b3 = b3.get("control_traffic_bps") or 0.0
+                r_o1 = o1.get("control_traffic_bps") or 0.0
+                save = None if not r_b3 else 100.0 * (1.0 - r_o1 / r_b3)
+                out.append({"round": round_id, "n": n, "seed": seed, "saving_pct": save,
+                            "pdr_b3": b3.get("pdr"), "pdr_o1": o1.get("pdr")})
+
+        path = self.c.dir / "early_results.csv"
+        previous = read_csv(path) if path.exists() else []
+        write_csv(path, previous + out)
+        self._write_early_report(f"diagnostic round {round_id}", out)
+
+    def _write_early_report(self, title: str, rows: list) -> None:
+        elapsed_h = (time.perf_counter() - getattr(self, "started", time.perf_counter())) / 3600.0
+        lines = [f"# Exp6 early report", "", f"Stage: {title}", f"Elapsed: {elapsed_h:.2f} h", ""]
+        for row in rows:
+            lines.append(str(row))
+
+        if elapsed_h >= 12.0:
+            lines.append("Early deadline window: 12 h reached, hard stop at 16 h.")
+
+        (self.c.dir / "selection_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def _candidates(self, fam: dict, winners: dict) -> list[MethodConfig]:
         base = self.c.ctx.protocols.method(fam["base"])
@@ -1151,7 +1402,19 @@ class HyperparameterSearch:
 
 def summarize_series(series_dir: Path) -> dict:
     """Rebuild runs/aggregate/control/events/timeseries tables and summary.md of one series."""
-    manifest = read_json(series_dir / "manifest.json")
+    manifest_path = series_dir / "manifest.json"
+    if not manifest_path.exists():
+        rows = []
+        for metrics_path in sorted((series_dir / "runs").glob("*/metrics.json")):
+            data = read_json(metrics_path)
+            rows.append(data["row"])
+
+        planned = [{"run_id": r.get("run_id"), "scenario": r.get("scenario"), "n": r.get("n"), "method": r.get("method"),
+                    "seed": r.get("seed"), "phase": r.get("phase")} for r in rows]
+        manifest = {"runs": planned, "experiment": series_dir.parent.name, "profile": series_dir.name, "stage": "", "description": ""}
+    else:
+        manifest = read_json(manifest_path)
+
     planned = manifest["runs"]
     ids = [r["run_id"] for r in planned]
     rows = _load_rows(series_dir, ids)

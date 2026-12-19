@@ -35,6 +35,21 @@ def test_period_example_from_the_prompt():
     assert policy.period[0] == pytest.approx(2.0)
 
 
+def test_recovery_resets_speed_and_period():
+    policy = _policy()
+    policy.theta[0] = 0.001
+    policy.speed[0] = 0.0003
+    policy.period[0] = 2.0
+    policy.features[0] = [0.0, 0.0, 0.0]
+    policy._residual[0] = 0.0
+    policy._residual_t[0] = 1.0
+    policy._kind[0] = 1
+    policy._protocol = type("P", (), {"view": type("V", (), {"forecast": type("F", (), {"weight": staticmethod(lambda e: 0.01)})()})()})()
+    policy.observe(0, 1, 0.0, 2.0, False, recovered=True)
+    assert policy.speed[0] == 0.0
+    assert policy.period[0] == pytest.approx(5.0)
+
+
 def test_zero_threshold_keeps_base_period():
     policy = _policy(theta0_s=0.0)
     policy.features[0] = [0.0, 0.0, 0.0]
