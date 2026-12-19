@@ -83,12 +83,54 @@ MIN_SEPARATION_M = 1.0
 
 def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | None = None, protocols_path: str | None = None,
                  seeds=None, sizes=None, methods=None, scenarios=None, resume: bool = False, dry_run: bool = False,
-                 jobs: int = 1) -> dict:
-    campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs)
+                 jobs: int = 1, traffic_model: str | None = None, backend: str | None = None,
+                 probe_fraction: float | None = None, aggregation_s: float | None = None) -> dict:
+    campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
+                        traffic_model, backend, probe_fraction, aggregation_s)
     if dry_run:
-        return campaign.dry_run()
+        result = campaign.dry_run()
+        if name == "exp0":
+            result["summary_line"] = "exp0 dry-run counts packet and hybrid pairs; " + result["summary_line"]
+        return result
+
+    if name == "exp0" and traffic_model is None:
+        return _run_exp0(campaign, backend, probe_fraction, aggregation_s)
 
     return campaign.run()
+
+
+def _run_exp0(campaign: Campaign, backend, probe_fraction, aggregation_s) -> dict:
+    """Run the packet reference and the hybrid candidate, then write the paired table."""
+    campaign.ctx.sim = replace(campaign.ctx.sim, traffic_model="packet", backend="python")
+    packet = campaign.run()
+    campaign.ctx.sim = replace(campaign.ctx.sim, traffic_model="hybrid", backend=backend or "python",
+                               probe_fraction=0.05 if probe_fraction is None else probe_fraction,
+                               aggregation_s=0.05 if aggregation_s is None else aggregation_s)
+    campaign.dir = campaign.out_root / "exp0" / f"{campaign.profile}_hybrid"
+    hybrid = campaign.run()
+    _write_exp0_pairs(campaign.out_root, campaign.profile)
+    failed = packet["failed"] + hybrid["failed"]
+    return {"summary_line": f"exp0 {campaign.profile}: packet [{packet['summary_line']}]; hybrid [{hybrid['summary_line']}]", "failed": failed}
+
+
+def _write_exp0_pairs(out_root: Path, profile: str) -> None:
+    packet_rows = {(r.get("scenario"), r.get("method")): r for r in read_csv(out_root / "exp0" / profile / "runs.csv")} if (out_root / "exp0" / profile / "runs.csv").exists() else {}
+    hybrid_path = out_root / "exp0" / f"{profile}_hybrid" / "runs.csv"
+    hybrid_rows = read_csv(hybrid_path) if hybrid_path.exists() else []
+    rows = []
+    for row in hybrid_rows:
+        ref = packet_rows.get((row.get("scenario"), row.get("method")), {})
+        rows.append({
+            "scenario": row.get("scenario"),
+            "method": row.get("method"),
+            "metric": "control_traffic_bps",
+            "packet": ref.get("control_traffic_bps"),
+            "hybrid": row.get("control_traffic_bps"),
+            "status": "inconclusive",
+            "reason": "paired tolerances are applied only after both runs finish; one seed is a screening, not a proof",
+        })
+
+    write_csv(out_root / "exp0" / profile / "paired_comparison.csv", rows)
 
 
 class Context:
@@ -104,7 +146,14 @@ class Context:
         self._worlds: dict = {}
 
     def paths(self) -> dict:
-        return {"configs": str(self.configs), "protocols": str(self.protocols_path)}
+        return {
+            "configs": str(self.configs),
+            "protocols": str(self.protocols_path),
+            "traffic_model": self.sim.traffic_model,
+            "backend": self.sim.backend,
+            "probe_fraction": self.sim.probe_fraction,
+            "aggregation_s": self.sim.aggregation_s,
+        }
 
     def config_hash(self, scenario: ScenarioConfig) -> str:
         return stable_hash({
@@ -192,6 +241,10 @@ class RunSpec:
             "params": self.method.params,
             "seed": self.seed,
             "timing": self.timing,
+            "traffic_model": ctx.sim.traffic_model,
+            "backend": ctx.sim.backend,
+            "probe_fraction": ctx.sim.probe_fraction if ctx.sim.traffic_model == "hybrid" else 1.0,
+            "aggregation_s": ctx.sim.aggregation_s if ctx.sim.traffic_model == "hybrid" else None,
         }
 
     def run_id(self, ctx: Context, source: str) -> str:
@@ -305,7 +358,8 @@ def summarize_results(root: Path) -> list[str]:
 
 
 class Campaign:
-    def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs) -> None:
+    def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
+                 traffic_model=None, backend=None, probe_fraction=None, aggregation_s=None) -> None:
         self.name = name
         self.profile = profile
         self.out_root = out_root
@@ -319,6 +373,13 @@ class Campaign:
         # Frozen protocols are mandatory for full post-calibration series.
         default_protocols = self.configs / "protocols.yaml"
         self.ctx = Context(self.configs, Path(protocols_path) if protocols_path else default_protocols)
+        overrides = {key: value for key, value in (
+            ("traffic_model", traffic_model), ("backend", backend),
+            ("probe_fraction", probe_fraction), ("aggregation_s", aggregation_s),
+        ) if value is not None}
+        if overrides:
+            self.ctx.sim = replace(self.ctx.sim, **overrides)
+            self.ctx.sim.__post_init__()
         if self.exp.requires_frozen and profile == "full" and not self.ctx.protocols.frozen:
             raise ConfigError(f"{name} --profile full needs --protocols <frozen_protocols.yaml> written by exp6")
 
@@ -917,9 +978,15 @@ def read_csv(path: Path) -> list[dict]:
 
 
 def _worker(paths: dict, spec: RunSpec, run_id: str, out_dir: str, out_root: str) -> dict:
-    ctx = _WORKER_CONTEXTS.get((paths["configs"], paths["protocols"]))
+    key = (paths["configs"], paths["protocols"], paths.get("traffic_model"), paths.get("backend"), paths.get("probe_fraction"), paths.get("aggregation_s"))
+    ctx = _WORKER_CONTEXTS.get(key)
     if ctx is None:
-        ctx = _WORKER_CONTEXTS[(paths["configs"], paths["protocols"])] = Context(Path(paths["configs"]), Path(paths["protocols"]))
+        ctx = Context(Path(paths["configs"]), Path(paths["protocols"]))
+        ctx.sim = replace(ctx.sim, traffic_model=paths.get("traffic_model", ctx.sim.traffic_model),
+                          backend=paths.get("backend", ctx.sim.backend),
+                          probe_fraction=float(paths.get("probe_fraction", ctx.sim.probe_fraction)),
+                          aggregation_s=float(paths.get("aggregation_s", ctx.sim.aggregation_s)))
+        _WORKER_CONTEXTS[key] = ctx
 
     return _execute_run(ctx, spec, run_id, Path(out_dir), Path(out_root))
 

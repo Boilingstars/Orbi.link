@@ -48,6 +48,36 @@ class DataPacket:
         self.tx_epoch = 0
 
 
+class FluidChunk:
+    """Background payload carried as one FIFO item, split by destination at each hop."""
+
+    __slots__ = (
+        "src", "volumes", "bits", "payload_bits", "birth", "ttl", "hops",
+        "enq_t", "queue_s", "ser_s", "prop_s", "proc_s", "cohort", "start_ok", "tx_epoch",
+    )
+
+    is_control = False
+    type_name = "fluid"
+    fluid = True
+
+    def __init__(self, src: int, volumes: dict, bits: float, payload_bits: float, birth: float, ttl: int, cohort: bool) -> None:
+        self.src = src
+        self.volumes = volumes
+        self.bits = bits
+        self.payload_bits = payload_bits
+        self.birth = birth
+        self.ttl = ttl
+        self.hops = 0
+        self.enq_t = birth
+        self.queue_s = 0.0
+        self.ser_s = 0.0
+        self.prop_s = 0.0
+        self.proc_s = 0.0
+        self.cohort = cohort
+        self.start_ok = True
+        self.tx_epoch = 0
+
+
 class ControlPacket:
     """One link-level copy of a control message: HELLO, ACK or a flooded update."""
 

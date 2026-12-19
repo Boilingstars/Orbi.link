@@ -44,11 +44,13 @@ class SpfResult:
         return edges
 
 
-def shortest_paths(source: int, n: int, out_edges: list, head: list, weight_of: Callable[[int], float | None]) -> SpfResult:
+def shortest_paths(source: int, n: int, out_edges: list, head: list, weight_of: Callable[[int], float | None],
+                  target: int | None = None) -> SpfResult:
     dist = [math.inf] * n
     key: list = [None] * n
     first = [-1] * n
     pred = [-1] * n
+    pred_node = [-1] * n
     done = [False] * n
 
     dist[source] = 0.0
@@ -62,6 +64,11 @@ def shortest_paths(source: int, n: int, out_edges: list, head: list, weight_of: 
             continue
 
         done[u] = True
+
+        # Forwarding needs only the destination; the heap order already fixed its path.
+        if target is not None and u == target:
+            break
+
         for e in out_edges[u]:
             w = weight_of(e)
             if w is None:
@@ -72,14 +79,28 @@ def shortest_paths(source: int, n: int, out_edges: list, head: list, weight_of: 
                 continue
 
             nd = d_u + w
-            nk = key_u + (v,)
             better = nd < dist[v] - TIE_TOL_S
-            tie = not better and abs(nd - dist[v]) <= TIE_TOL_S and (key[v] is None or nk < key[v])
+            tie = False
+            if not better and abs(nd - dist[v]) <= TIE_TOL_S:
+                tie = key[v] is None or _sequence_less(key_u, v, key[v])
+
             if better or tie:
                 dist[v] = nd
-                key[v] = nk
+                key[v] = key_u + (v,)
                 pred[v] = e
+                pred_node[v] = u
                 first[v] = e if u == source else first[u]
-                heapq.heappush(heap, (nd, nk, v))
+                heapq.heappush(heap, (nd, key[v], v))
 
     return SpfResult(source=source, dist=dist, first_edge=first, pred_edge=pred)
+
+
+def _sequence_less(prefix: tuple, node: int, current: tuple) -> bool:
+    """True when ``prefix + (node,)`` is lexicographically smaller than ``current``."""
+    limit = min(len(prefix) + 1, len(current))
+    for i in range(limit):
+        left = node if i == len(prefix) else prefix[i]
+        if left != current[i]:
+            return left < current[i]
+
+    return len(prefix) + 1 < len(current)

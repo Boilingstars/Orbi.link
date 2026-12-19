@@ -30,6 +30,7 @@ class Ev(IntEnum):
     GENERATE = 12
     SNAPSHOT = 13
     END = 14
+    FLUID = 15
 
 
 PRIORITY = {
@@ -48,6 +49,7 @@ PRIORITY = {
     Ev.GENERATE: 7,
     Ev.SNAPSHOT: 8,
     Ev.END: 9,
+    Ev.FLUID: 7,
 }
 
 
@@ -56,6 +58,7 @@ class EventQueue:
         self._heap: list = []
         self._seq = itertools.count()
         self.processed = 0
+        self.skipped = 0
 
     def push(self, t: float, kind: Ev, a=None, b=None, c=None) -> None:
         heapq.heappush(self._heap, (t, _PRIO[kind], next(self._seq), kind, a, b, c))

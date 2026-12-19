@@ -9,6 +9,7 @@ Its packets still pass through the real queues, links, breaks and failures.
 from __future__ import annotations
 
 from orbilink.routing.base import RoutingProtocol
+from orbilink.routing.spf import shortest_paths
 
 
 class OracleProtocol(RoutingProtocol):
@@ -21,13 +22,20 @@ class OracleProtocol(RoutingProtocol):
         self._truth_version = -1
 
     def next_hop(self, dst: int) -> int | None:
+        # One refresh per decision. The search stops once this destination is settled.
         self._refresh()
-        self._spf = None
-        return super().next_hop(dst)
+        graph = self.graph
+        tree = shortest_paths(self.view.node, graph.n, graph.out_edges, graph.head, self.estimate, target=dst)
+        edge = tree.first_edge[dst]
+        if edge >= 0 and not self._first_hop_usable(edge):
+            tree = shortest_paths(self.view.node, graph.n, graph.out_edges, graph.head, self.estimate, target=dst)
+            edge = tree.first_edge[dst]
+
+        return edge if edge >= 0 else None
 
     def planned_tree(self):
         self._refresh()
-        return super().planned_tree()
+        return RoutingProtocol.planned_tree(self)
 
     def estimate(self, e: int) -> float | None:
         return self.view.true_weight(e)

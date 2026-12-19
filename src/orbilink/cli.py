@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # One experiment campaign.
     experiment = sub.add_parser("experiment", help="run an experiment campaign")
-    experiment.add_argument("--name", required=True, help="exp1, exp7-pilot, exp6, exp3, exp2, exp7-final, exp4, sensitivity")
+    experiment.add_argument("--name", required=True, help="exp0, exp1, exp7-pilot, exp6, exp3, exp2, exp7-final, exp4, sensitivity")
     experiment.add_argument("--profile", choices=("smoke", "full"), default="smoke")
     experiment.add_argument("--seed", type=int, action="append", help="restrict to these seeds")
     experiment.add_argument("--n", type=int, action="append", help="restrict to these sizes")
@@ -43,6 +43,10 @@ def build_parser() -> argparse.ArgumentParser:
     experiment.add_argument("--jobs", type=int, default=1, help="parallel worker processes")
     experiment.add_argument("--out", default="results", help="results root")
     experiment.add_argument("--configs", default=None, help="configs directory (default: ./configs)")
+    experiment.add_argument("--traffic-model", choices=("packet", "hybrid"), default=None)
+    experiment.add_argument("--backend", choices=("python", "cpp"), default=None)
+    experiment.add_argument("--probe-fraction", type=float, default=None)
+    experiment.add_argument("--aggregation-s", type=float, default=None)
     experiment.set_defaults(handler=_run_experiment)
 
     # Rebuild series tables from per-run outputs.
@@ -83,6 +87,10 @@ def _run_experiment(args) -> int:
         resume=args.resume,
         dry_run=args.dry_run,
         jobs=args.jobs,
+        traffic_model=args.traffic_model,
+        backend=args.backend,
+        probe_fraction=args.probe_fraction,
+        aggregation_s=args.aggregation_s,
     )
     print(status["summary_line"])
     return 0 if status["failed"] == 0 else 1

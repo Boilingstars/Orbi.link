@@ -1,0 +1,27 @@
+# Exp0 — screening of the hybrid traffic model against the packet reference.
+# One seed, short windows, three scenarios, methods B3_threshold, O1 and O2.
+# The campaign runs every scenario twice: packet and hybrid. Tolerances are fixed here.
+name: exp0
+stage: screening
+description: Скрининг гибридной модели трафика против пакетного эталона, seed 0.
+requires_frozen: false
+methods: [B3_threshold, O1, O2]
+seeds:
+  smoke: [0]
+  full: [0]
+profiles:
+  smoke: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0}
+  full: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0}
+scenario_defaults:
+  radio: rf
+  dynamic: true
+series:
+  - id: detail
+    levels:
+      - {id: V1, n: 48, rho: 0.3}
+      - {id: V2, n: 48, rho: 0.7, burst_multiplier: 2.0, burst_period_s: 10.0}
+      - id: V3
+        n: 96
+        rho: 0.3
+        scheduled_isl_failures:
+          - {start_frac: 0.25, duration_s: 5.0, pick: active}

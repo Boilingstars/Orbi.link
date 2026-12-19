@@ -104,9 +104,23 @@ class OrbitalGeometry:
         self.dynamic = dynamic
         self.max_lat_rad = math.radians(constellation.spec.interplane_max_abs_lat_deg)
         self.inter_link = np.repeat(np.array(graph.link_kind) == LINK_INTER, 2)
+        self._snap_cache: dict = {}
+        self._forecast_cache: dict = {}
 
     def snapshot(self, t: float) -> LinkSnapshot:
         t_eval = t if self.dynamic else 0.0
+        cached = self._snap_cache.get(t_eval)
+        if cached is not None:
+            return cached
+
+        snap = self._snapshot_uncached(t_eval)
+        if len(self._snap_cache) > 8000:
+            self._snap_cache.clear()
+
+        self._snap_cache[t_eval] = snap
+        return snap
+
+    def _snapshot_uncached(self, t_eval: float) -> LinkSnapshot:
         pos = self.propagator.positions(t_eval)
         tail, head = self.graph.tail_arr, self.graph.head_arr
         cfg = self.radio.cfg
@@ -192,12 +206,18 @@ class Forecast:
             return False
 
         started = time.perf_counter()
-        snap = self.geometry.snapshot(step * self.orbit_step_s)
+        cached = self._cached_forecast(step)
+        if cached is None:
+            snap = self.geometry.snapshot(step * self.orbit_step_s)
 
-        # Nominal radio and zero queue: a~ and w~ for every potential edge.
-        capacity = self.radio.capacity(snap.snr_clear)
-        avail = snap.geometric_ok & self.radio.snr_ok(snap.snr_clear) & (capacity > 0.0)
-        weight = link_weight(snap.distance, capacity, self.packet_bits, 0.0, self.processing_s)
+            # Nominal radio and zero queue: a~ and w~ for every potential edge.
+            capacity = self.radio.capacity(snap.snr_clear)
+            avail = snap.geometric_ok & self.radio.snr_ok(snap.snr_clear) & (capacity > 0.0)
+            weight = link_weight(snap.distance, capacity, self.packet_bits, 0.0, self.processing_s)
+            distances = snap.distance
+            capacities = capacity
+        else:
+            avail, weight, distances, capacities = cached
 
         # A flip of a~ opens a new prediction interval for that edge.
         if self._avail_arr is None:
@@ -210,12 +230,27 @@ class Forecast:
         self._avail_arr = avail
         self.available = avail.tolist()
         self.weights = [None if math.isnan(w) else w for w in weight.tolist()]
-        self.distances = snap.distance.tolist()
-        self.capacities = capacity.tolist()
+        self.distances = distances.tolist() if hasattr(distances, "tolist") else list(distances)
+        self.capacities = capacities.tolist() if hasattr(capacities, "tolist") else list(capacities)
         self.step = step
         self.version += 1
         self.compute_time_s = time.perf_counter() - started
+        self._store_forecast(step, avail, weight, distances, capacities)
         return True
+
+    def _cached_forecast(self, step: int):
+        cache = getattr(self.geometry, "_forecast_cache", None)
+        if cache is None:
+            return None
+
+        return cache.get((step, self.packet_bits, self.processing_s))
+
+    def _store_forecast(self, step: int, avail, weight, distances, capacities) -> None:
+        cache = getattr(self.geometry, "_forecast_cache", None)
+        if cache is None:
+            return
+
+        cache[(step, self.packet_bits, self.processing_s)] = (avail, weight, distances, capacities)
 
     def avail(self, e: int) -> bool:
         return self.available[e]

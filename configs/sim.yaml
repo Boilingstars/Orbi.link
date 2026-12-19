@@ -23,3 +23,7 @@ model_version: 1               # catalog / forecast model version carried in con
 reservoir_size: 200000         # bounded samples for quantiles (exact below this count)
 convergence_nodes: 128         # sampled observer nodes per tracked unplanned change (all when N <= 128)
 convergence_max_active: 64     # at most this many unplanned changes tracked at once
+traffic_model: packet          # packet | hybrid; hybrid is explicit and experimental
+backend: python                # python | cpp; cpp is optional and only for hybrid
+aggregation_s: 0.05            # hybrid background batching window
+probe_fraction: 0.05           # hybrid share of payload kept as explicit packets

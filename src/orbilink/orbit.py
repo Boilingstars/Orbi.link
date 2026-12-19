@@ -53,15 +53,25 @@ class KeplerPropagator:
         return int(self.radius.size)
 
     def positions(self, t: float) -> np.ndarray:
+        cached = self._cache_get("pos", t)
+        if cached is not None:
+            return cached
+
         cos_u, sin_u = self._arg_lat_trig(t)
 
         # Rotate the in-plane position by inclination and RAAN.
         x = self.radius * (self._cos_raan * cos_u - self._sin_raan * sin_u * self._cos_i)
         y = self.radius * (self._sin_raan * cos_u + self._cos_raan * sin_u * self._cos_i)
         z = self.radius * (sin_u * self._sin_i)
-        return np.column_stack((x, y, z))
+        pos = np.column_stack((x, y, z))
+        self._cache_put("pos", t, pos)
+        return pos
 
     def velocities(self, t: float) -> np.ndarray:
+        cached = self._cache_get("vel", t)
+        if cached is not None:
+            return cached
+
         cos_u, sin_u = self._arg_lat_trig(t)
 
         # Derivative of the position with respect to u, times du/dt.
@@ -69,11 +79,19 @@ class KeplerPropagator:
         vx = speed * (-self._cos_raan * sin_u - self._sin_raan * cos_u * self._cos_i)
         vy = speed * (-self._sin_raan * sin_u + self._cos_raan * cos_u * self._cos_i)
         vz = speed * (cos_u * self._sin_i)
-        return np.column_stack((vx, vy, vz))
+        vel = np.column_stack((vx, vy, vz))
+        self._cache_put("vel", t, vel)
+        return vel
 
     def latitudes(self, t: float) -> np.ndarray:
+        cached = self._cache_get("lat", t)
+        if cached is not None:
+            return cached
+
         _, sin_u = self._arg_lat_trig(t)
-        return np.arcsin(np.clip(sin_u * self._sin_i, -1.0, 1.0))
+        lat = np.arcsin(np.clip(sin_u * self._sin_i, -1.0, 1.0))
+        self._cache_put("lat", t, lat)
+        return lat
 
     def periods(self) -> np.ndarray:
         return 2.0 * math.pi / self.mean_motion
@@ -102,6 +120,24 @@ class KeplerPropagator:
     def _arg_lat_trig(self, t: float) -> tuple[np.ndarray, np.ndarray]:
         u = self.arg_lat0 + self.mean_motion * float(t)
         return np.cos(u), np.sin(u)
+
+    def _cache_get(self, kind: str, t: float):
+        cache = getattr(self, "_step_cache", None)
+        if cache is None:
+            return None
+
+        return cache.get((kind, float(t)))
+
+    def _cache_put(self, kind: str, t: float, value: np.ndarray) -> None:
+        cache = getattr(self, "_step_cache", None)
+        if cache is None:
+            self._step_cache = cache = {}
+
+        # One orbit at 1 s stays far below the process memory budget.
+        if len(cache) > 24000:
+            cache.clear()
+
+        cache[(kind, float(t))] = value
 
 
 class Sgp4Propagator:
