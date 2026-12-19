@@ -10,7 +10,7 @@ name: exp4
 stage: final
 description: Отказы и переключения, N=96 и 256, фиксированная умеренная нагрузка.
 requires_frozen: true
-methods: [B1, B2, B3_threshold, B3_periodic, B4, B5, B6, B7, B8, O1, O2]
+methods: [B3_threshold, B4, B5, O1, O2]
 seeds:
   smoke: [200]
   research: [200, 201, 202]

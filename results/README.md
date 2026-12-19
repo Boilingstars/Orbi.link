@@ -71,7 +71,6 @@ orbital_period_s, error`.
 | `generated, delivered, lost, unfinished` | `unfinished` — остаток `generated − delivered − lost` |
 | `packets_in_system` | когортные пакеты, которые ещё в очереди, на линии или в будущем прибытии |
 | `conservation_ok` | `delivered + lost + packets_in_system = generated`; исчезнувший пакет даёт false |
-| `fluid_generated_bits, fluid_delivered_bits, fluid_lost_bits, fluid_unfinished_bits` | объём фона в hybrid; это не пакетный PDR. При нулевой доле проб пакетные метрики — `NA` |
 | `duplicates_delivered` | лишние учёты сверх `generated` |
 | `pdr, plr` | доли от `generated` |
 | `pdr_ends_up` | PDR только для пар, у которых оба конца живы при рождении пакета |

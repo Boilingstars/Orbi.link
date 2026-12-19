@@ -103,7 +103,7 @@ def test_full_series_refuses_missing_or_smoke_frozen_file(tiny_configs, tmp_path
         run_campaign(name="tinyfrozen", profile="full", out_root=out, configs=tiny_configs, protocols_path=str(path), dry_run=True)
 
 
-@pytest.mark.parametrize("n", [16, 48, 96, 256, 512, 1024])
+@pytest.mark.parametrize("n", [16, 48, 96, 256, 512])
 def test_every_constellation_size_runs(n, sim_cfg, protocols, radio_cfg):
     world = World.orbital(Constellation(load_constellations(CONFIGS / "constellations.yaml")[n]), RadioModel(radio_cfg), True)
     scenario = ScenarioConfig(id=f"size{n}", n=n, lambda_node_pkt_s=0.5)

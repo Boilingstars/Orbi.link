@@ -5,7 +5,7 @@ interference episodes and the true-vs-catalog orbit error. Every method of a sce
 and seed reads the same tape; queues, control traffic and routes are never on it.
 
 Separate RNG streams (seed, stream): traffic 1, orbit error 2, interference 3,
-failures 4, protocol 5, metric snapshots 18, hybrid probes 19. A stream depends on the seed only, so the same failure times
+failures 4, protocol 5, metric snapshots 18. A stream depends on the seed only, so the same failure times
 are reused across load levels with equal failure rates (common random numbers).
 A phase window uses the same streams with a fragment index; fragment 0 keeps the original draws.
 
@@ -41,7 +41,6 @@ STREAM_INTERFERENCE = 3
 STREAM_FAILURES = 4
 STREAM_PROTOCOL = 5
 STREAM_SNAPSHOT = 18
-STREAM_PROBE = 19
 TRAFFIC_CHUNK_S = 10.0
 
 

@@ -43,10 +43,6 @@ def build_parser() -> argparse.ArgumentParser:
     experiment.add_argument("--jobs", type=int, default=1, help="parallel worker processes")
     experiment.add_argument("--out", default="results", help="results root")
     experiment.add_argument("--configs", default=None, help="configs directory (default: ./configs)")
-    experiment.add_argument("--traffic-model", choices=("packet", "hybrid"), default=None)
-    experiment.add_argument("--backend", choices=("python", "cpp"), default=None)
-    experiment.add_argument("--probe-fraction", type=float, default=None)
-    experiment.add_argument("--aggregation-s", type=float, default=None)
     experiment.set_defaults(handler=_run_experiment)
 
     # Rebuild series tables from per-run outputs.
@@ -61,8 +57,6 @@ def build_parser() -> argparse.ArgumentParser:
     queue.add_argument("--out", default="results")
     queue.add_argument("--resume", action="store_true")
     queue.add_argument("--run", action="store_true", help="execute the planned stages")
-    queue.add_argument("--traffic-model", choices=("packet", "hybrid"), default=None)
-    queue.add_argument("--backend", choices=("python", "cpp"), default=None)
     queue.add_argument("--protocols", default=None)
     queue.set_defaults(handler=_run_queue)
 
@@ -99,10 +93,6 @@ def _run_experiment(args) -> int:
         resume=args.resume,
         dry_run=args.dry_run,
         jobs=args.jobs,
-        traffic_model=args.traffic_model,
-        backend=args.backend,
-        probe_fraction=args.probe_fraction,
-        aggregation_s=args.aggregation_s,
     )
     print(status["summary_line"])
     return 0 if status["failed"] == 0 else 1
@@ -111,8 +101,17 @@ def _run_experiment(args) -> int:
 def _run_queue(args) -> int:
     from orbilink.experiments import run_campaign
 
-    names = ("exp0", "exp1", "exp7-pilot", "exp6", "exp3", "exp2", "exp7-final", "exp4")
+    from orbilink.experiments import run_validation
+
     failed = 0
+    if args.run:
+        report = run_validation(profile=args.profile, out_root=Path(args.out))
+        print(report["summary_line"])
+        failed += 0 if report["status"] == "PASS" else 1
+    else:
+        print(f"validate {args.profile}: plan only, results are not written")
+
+    names = ("exp1", "exp6", "exp0", "exp3", "exp2", "exp4")
     for name in names:
         status = run_campaign(
             name=name,
@@ -122,8 +121,6 @@ def _run_queue(args) -> int:
             resume=args.resume,
             dry_run=not args.run,
             jobs=args.jobs,
-            traffic_model=args.traffic_model,
-            backend=args.backend,
         )
         print(status["summary_line"])
         failed += int(status["failed"])

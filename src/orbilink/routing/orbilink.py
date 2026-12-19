@@ -67,6 +67,8 @@ class OrbiLinkProtocol(RoutingProtocol):
         super().__init__(view, method, flooding)
         self.table = EdgeLsdb()
         self.threshold = make_threshold(self.params.threshold, view)
+        if isinstance(self.threshold, DualAdaptiveThreshold):
+            self.threshold._protocol = self
         self.avail_period_s = self.params.avail_period_s or self.params.period_s
         self.expiry_s = self.params.expiry_factor * max(self.params.period_s, self.avail_period_s)
         self._own = {e: _OwnEdge() for e in view.own_edges}
@@ -106,10 +108,13 @@ class OrbiLinkProtocol(RoutingProtocol):
 
             # Weight residual against the last announced residual, strictly above theta.
             kind, value = self._weight_residual(e, a)
+            period = self._period_s(e)
             if kind != WEIGHT_NONE:
+                self.threshold.observe(e, kind, value, now, new_interval)
                 theta = self.threshold.value(e)
+                period = self._period_s(e)
                 moved = kind != st.weight_kind or abs(value - st.value) > theta
-                stale = now - st.t_weight >= self.params.period_s
+                stale = now - st.t_weight >= period
                 send = send or moved or stale
 
             if not send:
@@ -120,7 +125,14 @@ class OrbiLinkProtocol(RoutingProtocol):
             st.weight_kind, st.value = kind, value
             if kind != WEIGHT_NONE:
                 st.t_weight = now
-                view.set_timer(self.params.period_s, (TIMER_WEIGHT, e))
+                view.set_timer(period, (TIMER_WEIGHT, e))
+            elif st.t_weight > -math.inf:
+                # Recheck the deadline even when this observation did not send a weight.
+                remain = st.t_weight + period - now
+                if remain <= 0.0:
+                    self.on_local_observation([e], "period")
+                else:
+                    view.set_timer(remain, (TIMER_WEIGHT, e))
 
         if entries:
             msg = FloodMessage(MSG_ORBI, view.node, view.epoch, self.next_seq(), view.model_version, 0, now, tuple(entries))
@@ -139,6 +151,22 @@ class OrbiLinkProtocol(RoutingProtocol):
         changed = self.table.install(msg, self.view.now())
         if changed:
             self.mark_dirty(changed)
+
+    def _period_s(self, e: int) -> float:
+        getter = getattr(self.threshold, "period_of", None)
+        return self.params.period_s if getter is None else getter(e)
+
+    def reschedule_weight_timers(self) -> None:
+        now = self.view.now()
+        for e, st in self._own.items():
+            if st.t_weight <= -math.inf:
+                continue
+
+            remain = st.t_weight + self._period_s(e) - now
+            if remain <= 0.0:
+                self.on_local_observation([e], "period")
+            else:
+                self.view.set_timer(remain, (TIMER_WEIGHT, e))
 
     def on_timer(self, key) -> None:
         if key == TIMER_FEATURES:
@@ -239,6 +267,9 @@ class FixedThreshold:
     def on_timer(self, protocol: OrbiLinkProtocol) -> None:
         pass
 
+    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool) -> None:
+        pass
+
 
 class AdaptiveThreshold:
     """O2: theta = clip(theta0 / (1 + alpha*u + beta*v + gamma*e), theta_min, theta_max).
@@ -318,6 +349,100 @@ class AdaptiveThreshold:
         view.record_time("threshold_update_s", time.perf_counter() - started)
         view.set_timer(self.feature_interval_s, TIMER_FEATURES)
 
+    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool) -> None:
+        pass
+
+
+class DualAdaptiveThreshold(AdaptiveThreshold):
+    """O3: O2 threshold scaled by the forecast weight, plus a residual-speed period."""
+
+    def __init__(self, theta0_s: float, alpha: float, beta: float, gamma: float, theta_min_s: float, theta_max_s: float,
+                 period0_s: float, w_ref_s: float, feature_interval_s: float = 1.0, ema_tau_s: float = 5.0,
+                 max_step_ratio: float | None = None, period_min_s: float = 0.5) -> None:
+        super().__init__(theta0_s, alpha, beta, gamma, theta_min_s, theta_max_s, feature_interval_s, ema_tau_s, max_step_ratio)
+        if w_ref_s <= 0.0:
+            raise ConfigError("w_ref_s must be positive")
+
+        if period0_s <= 0.0:
+            raise ConfigError("period0_s must be positive")
+
+        self.period0_s = period0_s
+        self.w_ref_s = w_ref_s
+        self.period_min_s = period_min_s
+        self.period: dict[int, float] = {}
+        self.speed: dict[int, float] = {}
+        self._residual: dict[int, float] = {}
+        self._residual_t: dict[int, float] = {}
+        self._kind: dict[int, int] = {}
+        self.no_period_range = period0_s <= period_min_s
+
+    def start(self, protocol: OrbiLinkProtocol) -> None:
+        super().start(protocol)
+        for e in protocol.view.own_edges:
+            self.period[e] = self.period0_s
+            self.speed[e] = 0.0
+            self._residual_t[e] = -math.inf
+            if self.no_period_range:
+                protocol.view.count("o3_no_period_range")
+
+    def period_of(self, e: int) -> float:
+        return self.period.get(e, self.period0_s)
+
+    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool) -> None:
+        # Reset the speed history when the prediction interval or the weight type changes.
+        if new_interval or self._kind.get(e) not in (None, kind):
+            self.speed[e] = 0.0
+            self._residual_t[e] = -math.inf
+
+        self._kind[e] = kind
+        prev_t = self._residual_t.get(e, -math.inf)
+        if prev_t == now:
+            return
+
+        if prev_t > -math.inf and now > prev_t:
+            sample = abs(value - self._residual[e]) / (now - prev_t)
+            weight = 1.0 - math.exp(-(now - prev_t) / self.ema_tau_s)
+            self.speed[e] = self.speed.get(e, 0.0) + weight * (sample - self.speed.get(e, 0.0))
+
+        self._residual[e] = value
+        self._residual_t[e] = now
+        self._refresh_edge(e)
+
+    def on_timer(self, protocol: OrbiLinkProtocol) -> None:
+        super().on_timer(protocol)
+        for e in protocol.view.own_edges:
+            self._refresh_edge(e, protocol)
+
+        protocol.reschedule_weight_timers()
+
+    def _refresh_edge(self, e: int, protocol: OrbiLinkProtocol | None = None) -> None:
+        protocol = protocol or getattr(self, "_protocol", None)
+        if protocol is None:
+            return
+
+        view = protocol.view
+        w_pred = view.forecast.weight(e)
+        feats = self.features.get(e, [0.0, 0.0, 0.0])
+        if self.theta0_s == 0.0:
+            self.theta[e] = 0.0
+            self.period[e] = self.period0_s
+            return
+
+        if w_pred is None or w_pred <= 0.0:
+            self.theta[e] = self.theta0_s
+            self.period[e] = self.period0_s
+            return
+
+        scale = (w_pred / self.w_ref_s) / (1.0 + self.alpha * feats[0] + self.beta * feats[1] + self.gamma * feats[2])
+        self.theta[e] = min(self.theta_max_s, max(self.theta_min_s, self.theta0_s * scale))
+        denom = self.theta0_s / self.period0_s + self.speed.get(e, 0.0)
+        raw = self.theta[e] / denom if denom > 0.0 else self.period0_s
+        self.period[e] = min(self.period0_s, max(self.period_min_s, raw))
+
+    def start_protocol(self, protocol: OrbiLinkProtocol) -> None:
+        self._protocol = protocol
+        self.start(protocol)
+
 
 def make_threshold(spec: dict, view=None):
     spec = dict(spec)
@@ -328,4 +453,7 @@ def make_threshold(spec: dict, view=None):
     if kind == "adaptive":
         return AdaptiveThreshold(**spec)
 
-    raise ConfigError(f"threshold kind must be 'fixed' or 'adaptive', got {kind!r}")
+    if kind == "dual":
+        return DualAdaptiveThreshold(**spec)
+
+    raise ConfigError(f"threshold kind must be 'fixed', 'adaptive' or 'dual', got {kind!r}")

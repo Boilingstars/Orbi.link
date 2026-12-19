@@ -1,29 +1,25 @@
-# Exp0 — screening of the hybrid traffic model against the packet reference.
-# One seed, short windows, three scenarios, methods B3_threshold, O1 and O2.
-# The campaign runs every scenario twice: packet and hybrid. Tolerances are fixed here.
+# Exp0 — packet window check against a continuous orbit after Exp6 freeze.
+# 48 satellites, B3_threshold and O1, uniform load 0.3 and 0.7, nominal and RF10.
 name: exp0
-stage: screening
-description: Скрининг гибридной модели трафика против пакетного эталона, seed 0.
-requires_frozen: false
-methods: [B3_threshold, O1, O2]
+stage: final
+description: Сверка шести окон с непрерывным оборотом, seed 200–202, после фиксации Exp6.
+requires_frozen: true
+methods: [B3_threshold, O1]
 seeds:
-  smoke: [0]
-  research: [0]
-  full: [0]
+  smoke: [200]
+  research: [200, 201, 202]
+  full: [200, 201, 202]
 profiles:
-  smoke: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0}
-  research: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0}
-  full: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0}
+  smoke: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0, sizes: [48], levels: [U0.3]}
+  research: {warmup_s: 30.0, measure_s: 60.0, drain_s: 5.0, sizes: [48], phase_windows: 6}
+  full: {warmup_s: 30.0, measure_orbits: 1.0, drain_s: 5.0, sizes: [48]}
 scenario_defaults:
-  radio: rf
+  radio: nominal
   dynamic: true
+  traffic_profile: uniform
 series:
-  - id: detail
+  - id: windows
     levels:
-      - {id: V1, n: 48, rho: 0.3}
-      - {id: V2, n: 48, rho: 0.7, burst_multiplier: 2.0, burst_period_s: 10.0}
-      - id: V3
-        n: 96
-        rho: 0.3
-        scheduled_isl_failures:
-          - {start_frac: 0.25, duration_s: 5.0, pick: active}
+      - {id: U0.3, n: 48, rho: 0.3}
+      - {id: U0.7, n: 48, rho: 0.7}
+      - {id: U0.7_RF10, n: 48, rho: 0.7, radio: rf, background_interference_ratio: 10.0}

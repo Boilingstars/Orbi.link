@@ -25,6 +25,7 @@ from __future__ import annotations
 import copy
 import csv
 import itertools
+import json
 import math
 import time
 import traceback
@@ -83,45 +84,12 @@ MIN_SEPARATION_M = 1.0
 
 def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | None = None, protocols_path: str | None = None,
                  seeds=None, sizes=None, methods=None, scenarios=None, resume: bool = False, dry_run: bool = False,
-                 jobs: int = 1, traffic_model: str | None = None, backend: str | None = None,
-                 probe_fraction: float | None = None, aggregation_s: float | None = None) -> dict:
-    campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
-                        traffic_model, backend, probe_fraction, aggregation_s)
+                 jobs: int = 1) -> dict:
+    campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs)
     if dry_run:
-        if name == "exp0":
-            return _dry_run_exp0(campaign)
         return campaign.dry_run()
 
-    if name == "exp0" and traffic_model is None:
-        return _run_exp0(campaign, backend, probe_fraction, aggregation_s)
-
     return campaign.run()
-
-
-def _run_exp0(campaign: Campaign, backend, probe_fraction, aggregation_s) -> dict:
-    """Run the packet reference and the hybrid candidate, then write the paired table."""
-    campaign.ctx.sim = replace(campaign.ctx.sim, traffic_model="packet", backend="python")
-    packet = campaign.run()
-    campaign.ctx.sim = replace(campaign.ctx.sim, traffic_model="hybrid", backend=backend or "python",
-                               probe_fraction=0.05 if probe_fraction is None else probe_fraction,
-                               aggregation_s=0.05 if aggregation_s is None else aggregation_s)
-    campaign.dir = campaign.out_root / "exp0" / f"{campaign.profile}_hybrid"
-    hybrid = campaign.run()
-    _write_exp0_pairs(campaign.out_root, campaign.profile)
-    failed = packet["failed"] + hybrid["failed"]
-    return {"summary_line": f"exp0 {campaign.profile}: packet [{packet['summary_line']}]; hybrid [{hybrid['summary_line']}]", "failed": failed}
-
-
-def _dry_run_exp0(campaign: Campaign) -> dict:
-    packet = campaign.dry_run()
-    packet_runs = len(campaign.plan())
-    campaign.ctx.sim = replace(campaign.ctx.sim, traffic_model="hybrid", backend=campaign.ctx.sim.backend,
-                               probe_fraction=campaign.ctx.sim.probe_fraction, aggregation_s=campaign.ctx.sim.aggregation_s)
-    campaign.dir = campaign.out_root / "exp0" / f"{campaign.profile}_hybrid"
-    hybrid = campaign.dry_run()
-    hybrid_runs = len(campaign.plan())
-    total = packet_runs + hybrid_runs
-    return {"summary_line": f"exp0 {campaign.profile} dry-run: {total} runs ({packet_runs} packet + {hybrid_runs} hybrid); {packet['summary_line']}; {hybrid['summary_line']}", "failed": 0}
 
 
 EXP0_TOLERANCE = {
@@ -210,10 +178,6 @@ class Context:
         return {
             "configs": str(self.configs),
             "protocols": str(self.protocols_path),
-            "traffic_model": self.sim.traffic_model,
-            "backend": self.sim.backend,
-            "probe_fraction": self.sim.probe_fraction,
-            "aggregation_s": self.sim.aggregation_s,
         }
 
     def config_hash(self, scenario: ScenarioConfig) -> str:
@@ -302,10 +266,6 @@ class RunSpec:
             "params": self.method.params,
             "seed": self.seed,
             "timing": self.timing,
-            "traffic_model": ctx.sim.traffic_model,
-            "backend": ctx.sim.backend,
-            "probe_fraction": ctx.sim.probe_fraction if ctx.sim.traffic_model == "hybrid" else 1.0,
-            "aggregation_s": ctx.sim.aggregation_s if ctx.sim.traffic_model == "hybrid" else None,
         }
 
     def run_id(self, ctx: Context, source: str) -> str:
@@ -425,8 +385,7 @@ def summarize_results(root: Path) -> list[str]:
 
 
 class Campaign:
-    def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
-                 traffic_model=None, backend=None, probe_fraction=None, aggregation_s=None) -> None:
+    def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs) -> None:
         self.name = name
         self.profile = profile
         self.out_root = out_root
@@ -440,13 +399,6 @@ class Campaign:
         # Frozen protocols are mandatory for full post-calibration series.
         default_protocols = self.configs / "protocols.yaml"
         self.ctx = Context(self.configs, Path(protocols_path) if protocols_path else default_protocols)
-        overrides = {key: value for key, value in (
-            ("traffic_model", traffic_model), ("backend", backend),
-            ("probe_fraction", probe_fraction), ("aggregation_s", aggregation_s),
-        ) if value is not None}
-        if overrides:
-            self.ctx.sim = replace(self.ctx.sim, **overrides)
-            self.ctx.sim.__post_init__()
         if self.exp.requires_frozen and profile == "full" and not self.ctx.protocols.frozen:
             raise ConfigError(f"{name} --profile full needs --protocols <frozen_protocols.yaml> written by exp6")
 
@@ -473,7 +425,25 @@ class Campaign:
             for seed in seed_list
             for m in method_list
         ]
-        return self._expand_research(specs)
+        if self.name == "exp2" and self.profile == "research" and not (methods or self.filters["methods"]):
+            o3 = self.ctx.protocols.method("O3")
+            specs.extend(
+                RunSpec(self.name, self.profile, sc, o3, seed, self.timing, phase)
+                for sc in scenario_list if sc.level == "rho0.3" or sc.id.startswith("rho0.3")
+                for seed in seed_list
+            )
+
+        specs = self._expand_research(specs)
+        if self.name == "exp0" and self.profile == "research":
+            orbit = replace(self.timing, measure_s=None, measure_orbits=1.0, phase_windows=None)
+            specs.extend(
+                RunSpec(self.name, self.profile, sc, m, seed, orbit, "orbit")
+                for sc in scenario_list
+                for seed in seed_list
+                for m in method_list
+            )
+
+        return specs
 
     def scenarios(self) -> list[ScenarioConfig]:
         f = self.filters
@@ -496,6 +466,17 @@ class Campaign:
         # B7 stays a full run only up to 48 satellites; stretch still uses true paths.
         kept = [spec for spec in specs if not (spec.method.method_id == "B7" and spec.scenario.n > 48)]
         windows = self.timing.phase_windows or 1
+        if self.timing.phase_pairs:
+            out = []
+            for spec in kept:
+                period = self.ctx.world(spec.scenario).period_s
+                base = (spec.seed - 200) % 3 if spec.seed >= 200 else (spec.seed - 150) % 3
+                for w in (base, base + 3):
+                    scenario = replace(spec.scenario, phase_s=w * period / 6.0, window_index=w, id=f"{spec.scenario.id}_W{w}")
+                    out.append(replace(spec, scenario=scenario))
+
+            return out
+
         if windows <= 1:
             return kept
 
@@ -556,7 +537,11 @@ class Campaign:
         # Sequential in-process, or independent worker processes.
         if self.jobs == 1 or len(todo) <= 1:
             for spec, run_id in todo:
-                results.append(_execute_run(self.ctx, spec, run_id, self.dir, self.out_root))
+                _write_progress(self.out_root, {"event": "start", "experiment": self.name, "run_id": run_id,
+                                                "method": spec.method.method_id, "n": spec.scenario.n, "seed": spec.seed})
+                result = _execute_run(self.ctx, spec, run_id, self.dir, self.out_root)
+                _write_progress(self.out_root, {"event": result["status"], "experiment": self.name, "run_id": run_id})
+                results.append(result)
         else:
             paths = self.ctx.paths()
             with ProcessPoolExecutor(max_workers=self.jobs) as pool:
@@ -632,11 +617,7 @@ class Campaign:
 
         packets = lam * n * (warmup + measure)
         snapshots = measure / self.ctx.sim.snapshot_interval_s
-        # The old 40 us constant is not a measurement of this version. Scale from the short local packet baseline.
         hop = COST_PER_PACKET_HOP_S
-        if self.ctx.sim.traffic_model == "hybrid":
-            hop *= 0.7
-
         seconds = (hop * packets * (ref["mean_hops"] + 1) + COST_PER_NODE_SECOND_S * n * duration
                    + COST_PER_SNAPSHOT_NODE_S * snapshots * n)
         # Memory: one traffic chunk, per-node state and the per-flow jitter table.
@@ -650,7 +631,12 @@ class Campaign:
 
         # Validation seeds of a calibration have their own disjoint range.
         for key, seeds in self.exp.seeds.items():
-            stage = "validation" if key.endswith("_validation") else self.exp.stage
+            if key.endswith("_validation"):
+                stage = "validation"
+            elif key.endswith("_diagnostic") or key == "diagnostic":
+                stage = "diagnostic"
+            else:
+                stage = self.exp.stage
             lo, hi = ranges[stage]
             outside = [s for s in seeds if not lo <= s <= hi]
             if outside:
@@ -708,18 +694,24 @@ class HyperparameterSearch:
         return specs
 
     def _research_planned_specs(self) -> list[RunSpec]:
-        # Screening stays on the research profile. Later stages widen sizes and windows.
+        # Nominal research budget: search, refine, ID, OOD and the early diagnostic.
         old_sizes = self.c.filters["sizes"]
         specs = []
+        budget = self.search.get("budget") or {}
         self.c.filters["sizes"] = [96]
         for fam in self.families:
-            specs.extend(self.c.plan(self._candidates(fam, winners={}), seeds=self.calibration_seeds, phase="screening"))
+            base = self.c.ctx.protocols.method(fam["base"])
+            n_points = int(budget.get(fam["id"], fam.get("budget", 1)))
+            for k in range(n_points):
+                stand_in = replace(base, method_id=f"{fam['id']}#{k:03d}")
+                specs.extend(self.c.plan([stand_in], seeds=self.calibration_seeds, phase="search"))
 
         refine_seeds = list(self.c.exp.seeds.get("research_refine", ()))
         validate_seeds = list(self.c.exp.seeds.get("research_validation", self.validation_seeds))
+        diagnostic_seeds = list(self.c.exp.seeds.get("research_diagnostic", ()))
         self.c.filters["sizes"] = [48, 96, 256]
-        refine_timing = replace(self.c.timing, measure_s=600.0, phase_windows=None)
-        validate_timing = replace(self.c.timing, measure_s=60.0, phase_windows=6)
+        refine_timing = replace(self.c.timing, measure_s=240.0, phase_windows=None, phase_pairs=False)
+        validate_timing = replace(self.c.timing, warmup_s=30.0, measure_s=60.0, drain_s=5.0, phase_pairs=True, phase_windows=None)
         for fam in self.families:
             base = self.c.ctx.protocols.method(fam["base"])
             for rank in range(2):
@@ -731,6 +723,32 @@ class HyperparameterSearch:
             self.c.timing = validate_timing
             specs.extend(self.c.plan([selected], seeds=validate_seeds, phase="validation"))
             self.c.timing = old_timing
+
+        # Five OOD cells, four frozen families, validation seeds and paired phases.
+        self.c.filters["sizes"] = None
+        ood_timing = validate_timing
+        for fam in self.families:
+            selected = replace(self.c.ctx.protocols.method(fam["base"]), method_id=f"{fam['id']}#ood")
+            for seed in validate_seeds:
+                for n, level in ((48, "high"), (96, "moderate"), (96, "high"), (256, "moderate"), (512, "moderate")):
+                    scenario = ScenarioConfig(id=f"OOD_{level}_N{n}", n=n, rho=0.3 if level == "moderate" else 0.7)
+                    period = self.c.ctx.world(scenario).period_s
+                    base_phase = (seed - 150) % 3
+                    for w in (base_phase, base_phase + 3):
+                        sc = replace(scenario, phase_s=w * period / 6.0, window_index=w, id=f"{scenario.id}_W{w}")
+                        specs.append(RunSpec(self.c.name, self.c.profile, sc, selected, seed, ood_timing, "ood"))
+
+        # Early paired check: four methods, two cells, three diagnostic seeds, two rounds.
+        diag_timing = replace(self.c.timing, warmup_s=30.0, measure_s=120.0, drain_s=5.0, phase_pairs=False)
+        for round_id in (1, 2):
+            for method_id in ("B3_threshold", "O1"):
+                method = self.c.ctx.protocols.method(method_id)
+                for n, level, rho in ((48, "moderate", 0.3), (96, "high", 0.7)):
+                    scenario = ScenarioConfig(id=f"DIAG{round_id}_{level}_N{n}", n=n, rho=rho)
+                    for seed in diagnostic_seeds:
+                        specs.append(RunSpec(self.c.name, self.c.profile, scenario, method, seed, diag_timing, "diagnostic"))
+                        tuned = replace(method, method_id=f"{method_id}#tuned{round_id}")
+                        specs.append(RunSpec(self.c.name, self.c.profile, scenario, tuned, seed, diag_timing, "diagnostic"))
 
         self.c.filters["sizes"] = old_sizes
         return specs
@@ -751,7 +769,7 @@ class HyperparameterSearch:
             if fam.get("after"):
                 continue
 
-            methods = self._candidates(fam, winners)
+            methods = self._research_candidates(fam, winners)
             specs = c.plan(methods, seeds=self.calibration_seeds, phase="screening")
             screen_specs.extend(specs)
             results.extend(c.execute(specs))
@@ -766,7 +784,7 @@ class HyperparameterSearch:
             if not fam.get("after"):
                 continue
 
-            methods = self._candidates(fam, winners)
+            methods = self._research_candidates(fam, winners)
             specs = c.plan(methods, seeds=self.calibration_seeds, phase="screening")
             screen_specs.extend(specs)
             results.extend(c.execute(specs))
@@ -788,7 +806,7 @@ class HyperparameterSearch:
             winners[fam["id"]] = self._select(self._score(fam, methods, rows))
 
         # Independent check uses packet and does not choose the winner.
-        c.ctx.sim = replace(c.ctx.sim, traffic_model="packet", backend="python")
+        # Independent check stays on the packet simulator.
         c.timing = replace(old_timing, measure_s=60.0, phase_windows=6)
         validate_seeds = list(c.exp.seeds.get("research_validation", self.validation_seeds))
         validation_specs = []
@@ -866,6 +884,61 @@ class HyperparameterSearch:
             reasons.append("validation seed set is empty")
 
         return (not reasons), "; ".join(reasons)
+
+    def _research_candidates(self, fam: dict, winners: dict) -> list[MethodConfig]:
+        # B3 and B5 keep their small grids. O1 and O2 use a seeded TPE budget.
+        if fam["id"] in ("B3_threshold", "B5"):
+            return self._candidates(fam, winners)[: int((self.search.get("budget") or {}).get(fam["id"], 8))]
+
+        import optuna
+
+        base = self.c.ctx.protocols.method(fam["base"])
+        params = copy.deepcopy(base.params)
+        for dst, src in (fam.get("inherit") or {}).items():
+            source = winners.get(fam.get("after"))
+            if source is not None:
+                _set_path(params, dst, _get_path(source["method"].params, src))
+
+        budget = int((self.search.get("budget") or {}).get(fam["id"], fam.get("budget", 16)))
+        sampler = optuna.samplers.TPESampler(seed=7, n_startup_trials=4)
+        study = optuna.create_study(direction="minimize", sampler=sampler)
+        if fam["id"] == "O1":
+            study.enqueue_trial({"theta_s": 0.001, "period_s": 5.0})
+            study.enqueue_trial({"theta_s": 0.0, "period_s": 5.0})
+        else:
+            study.enqueue_trial({"alpha": 0.0, "beta": 0.0, "gamma": 0.0})
+            study.enqueue_trial({"alpha": 1.0, "beta": 0.0, "gamma": 0.0})
+            study.enqueue_trial({"alpha": 0.0, "beta": 1.0, "gamma": 0.0})
+            study.enqueue_trial({"alpha": 0.0, "beta": 0.0, "gamma": 1.0})
+
+        methods = []
+        seen = set()
+        while len(methods) < budget:
+            trial = study.ask()
+            point = copy.deepcopy(params)
+            if fam["id"] == "O1":
+                theta = 0.0 if trial.number == 1 else trial.suggest_float("theta_s", 0.0001, 0.03, log=True)
+                period = trial.suggest_float("period_s", 0.5, 60.0, log=True)
+                _set_path(point, "threshold.theta_s", theta)
+                _set_path(point, "period_s", period)
+                key = (round(theta, 9), round(period, 9))
+            else:
+                alpha = trial.suggest_float("alpha", 0.0, 2.0)
+                beta = trial.suggest_float("beta", 0.0, 2.0)
+                gamma = trial.suggest_float("gamma", 0.0, 2.0)
+                _set_path(point, "threshold.alpha", alpha)
+                _set_path(point, "threshold.beta", beta)
+                _set_path(point, "threshold.gamma", gamma)
+                key = (round(alpha, 9), round(beta, 9), round(gamma, 9))
+
+            study.tell(trial, 1.0)
+            if key in seen:
+                continue
+
+            seen.add(key)
+            methods.append(MethodConfig(f"{fam['id']}#{len(methods):03d}", base.protocol, "candidate", point, str(key), False))
+
+        return methods
 
     def _candidates(self, fam: dict, winners: dict) -> list[MethodConfig]:
         base = self.c.ctx.protocols.method(fam["base"])
@@ -1167,20 +1240,27 @@ def write_csv(path: Path, rows: list[dict], columns: list[str] | None = None) ->
             writer.writerow([_csv_value(row.get(c)) for c in columns])
 
 
+def _write_progress(out_root: Path, row: dict) -> None:
+    path = Path(out_root) / "progress.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), **row}
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=True) + "\n")
+        fh.flush()
+
+    print(f"{row['utc']} {row.get('event')} {row.get('experiment', '')} {row.get('run_id', '')}", flush=True)
+
+
 def read_csv(path: Path) -> list[dict]:
     with open(path, newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
 
 
 def _worker(paths: dict, spec: RunSpec, run_id: str, out_dir: str, out_root: str) -> dict:
-    key = (paths["configs"], paths["protocols"], paths.get("traffic_model"), paths.get("backend"), paths.get("probe_fraction"), paths.get("aggregation_s"))
+    key = (paths["configs"], paths["protocols"])
     ctx = _WORKER_CONTEXTS.get(key)
     if ctx is None:
         ctx = Context(Path(paths["configs"]), Path(paths["protocols"]))
-        ctx.sim = replace(ctx.sim, traffic_model=paths.get("traffic_model", ctx.sim.traffic_model),
-                          backend=paths.get("backend", ctx.sim.backend),
-                          probe_fraction=float(paths.get("probe_fraction", ctx.sim.probe_fraction)),
-                          aggregation_s=float(paths.get("aggregation_s", ctx.sim.aggregation_s)))
         _WORKER_CONTEXTS[key] = ctx
 
     return _execute_run(ctx, spec, run_id, Path(out_dir), Path(out_root))

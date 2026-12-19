@@ -4,9 +4,9 @@
 # window) and duration; a picked ISL is one that is active at its start time.
 name: exp1
 stage: screening
-description: Скрининг S1–S8, один прогон на метод и сценарий, seed 0, стартовые (untuned) настройки O1/O2.
+description: Скрининг S1–S8, десять исходных методов без B7 и O3, seed 0.
 requires_frozen: false
-methods: [B1, B2, B3_threshold, B3_periodic, B4, B5, B6, B7, B8, O1, O2]
+methods: [B1, B2, B3_threshold, B3_periodic, B4, B5, B6, B8, O1, O2]
 seeds:
   smoke: [0]
   research: [0]

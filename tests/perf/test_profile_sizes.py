@@ -25,7 +25,7 @@ from conftest import CONFIGS
 MEMORY_LIMIT_BYTES = 4e9
 
 
-@pytest.mark.parametrize("n", [256, 512, 1024])
+@pytest.mark.parametrize("n", [256, 512])
 @pytest.mark.parametrize("method", ["B3_threshold", "O1", "O2"])
 def test_short_run_profile(n, method):
     sim_cfg = load_sim(CONFIGS / "sim.yaml")

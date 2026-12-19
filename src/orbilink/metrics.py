@@ -67,10 +67,6 @@ class MetricObserver:
 
         # Cohort accounting.
         self.generated = 0
-        self.fluid_generated_bits = 0.0
-        self.fluid_delivered_bits = 0.0
-        self.fluid_lost_bits = 0.0
-        self.fluid_lost: dict = {}
         self.generated_bits = 0
         self.generated_ends_up = 0
         self.delivered_ends_up = 0
@@ -240,22 +236,6 @@ class MetricObserver:
 
         if len(self.trace) < self.keep_trace:
             self.trace.append({"pid": pkt.pid, "src": pkt.src, "dst": pkt.dst, "birth_s": pkt.birth, "delivered_s": t, "path": list(pkt.path)})
-
-    def on_fluid_generated(self, chunk) -> None:
-        if chunk.cohort:
-            self.fluid_generated_bits += chunk.payload_bits
-
-    def on_fluid_delivered(self, chunk, payload_bits: float, t: float) -> None:
-        if self.warmup_end <= t < self.measure_end:
-            self.goodput_bits += payload_bits
-
-        if chunk.cohort:
-            self.fluid_delivered_bits += payload_bits
-
-    def on_fluid_lost(self, chunk, payload_bits: float, reason: str, t: float) -> None:
-        if chunk.cohort:
-            self.fluid_lost_bits += payload_bits
-            self.fluid_lost[reason] = self.fluid_lost.get(reason, 0.0) + payload_bits
 
     def on_lost(self, pkt, reason: str, t: float) -> None:
         self.lost_all[reason] += 1
@@ -898,15 +878,6 @@ class MetricObserver:
         r["packets_in_system"] = residing
         r["duplicates_delivered"] = extra if extra > 0 else 0
         r["conservation_ok"] = extra == 0
-        r["fluid_generated_bits"] = self.fluid_generated_bits
-        r["fluid_delivered_bits"] = self.fluid_delivered_bits
-        r["fluid_lost_bits"] = self.fluid_lost_bits
-        r["fluid_unfinished_bits"] = self.fluid_generated_bits - self.fluid_delivered_bits - self.fluid_lost_bits
-        if self.fluid_generated_bits and not self.generated:
-            for key in ("pdr", "plr", "delay_mean_ms", "delay_p95_ms"):
-                if r.get(key) is None:
-                    na[key] = "hybrid_without_probes"
-
         return r, na
 
     def _estimates_flag(self) -> bool:

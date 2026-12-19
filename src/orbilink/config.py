@@ -130,29 +130,10 @@ class SimConfig:
     reservoir_size: int
     convergence_nodes: int = 128
     convergence_max_active: int = 64
-    traffic_model: str = "packet"
-    backend: str = "python"
-    aggregation_s: float = 0.05
-    probe_fraction: float = 0.05
 
     def __post_init__(self) -> None:
         if self.framing_profile not in FRAMING_PROFILES:
             raise ConfigError(f"sim.framing_profile must be one of {FRAMING_PROFILES}")
-
-        if self.traffic_model not in ("packet", "hybrid"):
-            raise ConfigError("sim.traffic_model must be 'packet' or 'hybrid'")
-
-        if self.backend not in ("python", "cpp"):
-            raise ConfigError("sim.backend must be 'python' or 'cpp'")
-
-        if self.backend == "cpp" and self.traffic_model != "hybrid":
-            raise ConfigError("backend cpp is only defined for traffic_model hybrid")
-
-        if not 0.0 <= self.probe_fraction <= 1.0:
-            raise ConfigError("sim.probe_fraction must be in [0, 1]")
-
-        if self.aggregation_s <= 0.0:
-            raise ConfigError("sim.aggregation_s must be positive")
 
         for name in ("orbit_step_s", "observation_interval_s", "snapshot_interval_s", "hello_interval_s"):
             if getattr(self, name) <= 0.0:
@@ -253,6 +234,7 @@ class ProfileTiming:
     static_failure_measure_s: float | None = None
     failure_measure_s: float | None = None
     phase_windows: int | None = None
+    phase_pairs: bool = False
     sizes: tuple | None = None
     levels: tuple | None = None
 

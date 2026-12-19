@@ -78,3 +78,23 @@ methods:
         theta_max_s: 0.03         # covers the whole Exp6 theta grid, so theta0 is never clipped
         feature_interval_s: 1.0
         ema_tau_s: 5.0
+  O3:
+    protocol: orbilink
+    status: proposed
+    description: Orbi.link, adaptive threshold and period
+    params:
+      period_s: 5.0
+      expiry_factor: 3.0
+      threshold:
+        kind: dual
+        theta0_s: 0.001
+        alpha: 1.0
+        beta: 1.0
+        gamma: 1.0
+        theta_min_s: 0.0
+        theta_max_s: 0.03
+        feature_interval_s: 1.0
+        ema_tau_s: 5.0
+        period0_s: 5.0
+        w_ref_s: 0.013374362527278517   # median forecast weight, N=96, clean RF, phase 0, model_version 1
+        period_min_s: 0.5

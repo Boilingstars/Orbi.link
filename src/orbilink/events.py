@@ -30,7 +30,6 @@ class Ev(IntEnum):
     GENERATE = 12
     SNAPSHOT = 13
     END = 14
-    FLUID = 15
 
 
 PRIORITY = {
@@ -49,7 +48,6 @@ PRIORITY = {
     Ev.GENERATE: 7,
     Ev.SNAPSHOT: 8,
     Ev.END: 9,
-    Ev.FLUID: 7,
 }
 
 

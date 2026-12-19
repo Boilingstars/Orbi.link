@@ -1,29 +1,22 @@
-# Exp6 — hyperparameter search on calibration tapes, validation on separate seeds, freeze.
-# Objective R_ctrl = control_traffic_bps; constraint Pr{S > 1.1} <= 0.05 in every
-# calibration scenario (mean over calibration seeds). The rule is in
-# experiments.HyperparameterSearch and is fixed before any run. O2 starts from the best
-# O1 point (theta0 = theta, same T) and searches alpha, beta, gamma with a seeded budget
-# plus the three one-factor ablations and the fixed-equivalent point (0, 0, 0).
-# A run with filters, or a full profile missing its validation seeds, writes
-# frozen_protocols.yaml with partial: true and cannot feed a full series.
-# The smoke failure level is a short stochastic process and can contain zero failures;
-# isl_failures_hitting_active counts breaks of an element that was actually up.
+# Exp6 — TPE/Hyperband search on calibration tapes, refinement, freeze, independent check.
+# Diagnostic seeds 110-112 never enter selection. O3 is derived after O1 and O2 freeze.
 name: exp6
 stage: calibration
-description: Подбор порога и периода Orbi.link и параметров B3/B5/B6 на калибровочных лентах, проверка на валидационных.
+description: Подбор B3, B5, O1 и O2, ранняя парная проверка, фиксация и независимая проверка.
 requires_frozen: false
-methods: [O1, O2, B3_threshold, B3_periodic, B5, B6]
+methods: [O1, O2, B3_threshold, B5]
 seeds:
   smoke: [100]
   smoke_validation: [150]
   research: [100]
-  research_refine: [101, 102, 103]
+  research_refine: [101, 102]
+  research_diagnostic: [110, 111, 112]
   research_validation: [150, 151, 152, 153, 154]
   full: [100, 101, 102, 103, 104]
   full_validation: [150, 151, 152, 153, 154]
 profiles:
   smoke: {warmup_s: 2.0, measure_s: 5.0, drain_s: 1.0, sizes: [48], levels: [moderate, failures]}
-  research: {warmup_s: 30.0, measure_s: 180.0, drain_s: 5.0, sizes: [48, 96, 256]}
+  research: {warmup_s: 30.0, measure_s: 300.0, drain_s: 5.0, sizes: [48, 96, 256]}
   full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
 scenario_defaults:
   radio: rf
@@ -37,15 +30,16 @@ series:
       - {id: high, rho: 0.7, burst_multiplier: 2.0, background_interference_ratio: 1.0}
       - {id: failures, rho: 0.3, burst_multiplier: 1.25, background_interference_ratio: 0.1, isl_failure_rate_per_orbit: 1.0}
 search:
-  objective: control_traffic_bps
+  objective: control_traffic_bps_per_node
   constraint_metric: stretch_violation_eps0.1
   delta: 0.05
-  report_constraints: {stretch_violation_eps0.05: 0.05, stretch_violation_eps0.2: 0.05}
+  budget: {O1: 16, O2: 16, B3_threshold: 8, B5: 9}
+  hyperband: {min_s: 150.0, max_s: 300.0, eta: 2}
   families:
     - id: O1
       base: O1
       grid:
-        threshold.theta_s: [0.0, 0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03]
+        threshold.theta_s: [0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03]
         period_s: [0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0]
       smoke_grid:
         threshold.theta_s: [0.0003, 0.003]
@@ -57,12 +51,6 @@ search:
         refresh_s: [10.0, 30.0]
       smoke_grid:
         weight_threshold_s: [0.001, 0.01]
-    - id: B3_periodic
-      base: B3_periodic
-      grid:
-        periodic_s: [1.0, 2.0, 5.0, 10.0, 30.0]
-      smoke_grid:
-        periodic_s: [2.0, 10.0]
     - id: B5
       base: B5
       grid:
@@ -70,13 +58,6 @@ search:
         weight_period_s: [2.0, 5.0, 10.0]
       smoke_grid:
         weight_threshold_s: [0.001, 0.01]
-    - id: B6
-      base: B6
-      grid:
-        weight_threshold_s: [0.001, 0.003, 0.01]
-        weight_hop_limit: [1, 2, 3]
-      smoke_grid:
-        weight_hop_limit: [1, 2]
     - id: O2
       base: O2
       after: O1
@@ -86,7 +67,6 @@ search:
         threshold.beta: [0.0, 0.5, 1.0, 2.0]
         threshold.gamma: [0.0, 0.5, 1.0, 2.0]
       budget: 16
-      budget_seed: 6
       include:
         - {threshold.alpha: 0.0, threshold.beta: 0.0, threshold.gamma: 0.0}
         - {threshold.alpha: 1.0, threshold.beta: 0.0, threshold.gamma: 0.0}

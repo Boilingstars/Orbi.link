@@ -96,7 +96,7 @@ O2: `theta = clip(theta0 / (1 + alpha·u + beta·v + gamma·e), theta_min, theta
 
 | Файл | Содержимое |
 |---|---|
-| `configs/constellations.yaml` | оболочка (800 км, 70°, 4 терминала) и схемы плоскостей для N = 16…1024 |
+| `configs/constellations.yaml` | оболочка (800 км, 70°, 4 терминала) и схемы плоскостей для N = 16…512 |
 | `configs/radio_rf.yaml`, `radio_nominal.yaml` | два радиопрофиля; в одной таблице не смешиваются |
 | `configs/sim.yaml` | шаги, буфер, TTL, задержки обнаружения, HELLO, окна наблюдателя |
 | `configs/protocols.yaml` | flooding и стартовые параметры всех методов |
@@ -123,9 +123,8 @@ N=48 — схема 6×8 с фазировкой F=1 и выключением �
 py -3 -m orbilink validate --profile full                       # диагностика группировок, все N
 py -3 -m orbilink experiment --name exp0 --profile smoke --dry-run
 py -3 -m orbilink queue --profile research
-py -3 scripts/build_fluid.py
 py -3 -m orbilink experiment --name exp1 --profile smoke         # скрининг S1–S8, seed 0
-py -3 -m orbilink experiment --name exp1 --profile smoke --scenario S3 --method O1 --traffic-model hybrid
+py -3 -m orbilink experiment --name exp1 --profile smoke --scenario S3 --method O1
 py -3 -m orbilink experiment --name exp1 --profile full --jobs 4 --resume
 py -3 -m orbilink experiment --name exp7-pilot --profile full --dry-run
 py -3 -m orbilink experiment --name exp6 --profile smoke         # калибровка -> frozen_protocols.yaml
@@ -179,7 +178,7 @@ results/
 
 Ориентиры dry-run на машине разработки: Exp1 full — 88 прогонов, ≈ 300 CPU-ч; Exp7-pilot full —
 957 прогонов, ≈ 3.8·10⁴ CPU-ч; Exp6 full — 4500 прогонов, ≈ 8.2·10⁴ CPU-ч; Exp1 smoke ≈ 1.75 CPU-ч.
-Полные сетки на 512/1024 узла и пяти seed — задача для кластера; quick-профиль их не подменяет.
+Полные сетки на 512 узлах — отдельный дорогой этап; профиль `smoke` его не подменяет.
 
 ## Сверка со статьёй `Orbi.link.docx`
 
@@ -196,13 +195,11 @@ results/
 
 ## Модель трафика
 
-По умолчанию `traffic_model: packet` и `backend: python`: каждый пользовательский пакет — отдельные события. Это эталон сравнения протоколов.
+Симулятор пакетный: каждый пользовательский пакет — отдельные события очереди, передачи и прибытия. Окна фазы сокращают число моделируемых интервалов, внутри окна сохраняются пакеты, очереди данных и управления, RF, порядок событий, потери, TTL и штатные метрики.
 
-`hybrid` оставляет дискретными HELLO, ACK, рассылку и пробные пакеты. Пробы берутся из отдельного потока RNG 19. Остальной фон копится в окне `aggregation_s` и уходит порцией по исходящему ISL с разбивкой по назначениям. Проба любого источника не разрывает окно фона остальных источников; перед пробой сбрасывается только уже пришедший фон, чтобы сохранить FIFO. Очередь фона на время передачи считается аналитическим шагом `fluid_step`. При `probe_fraction: 1` гибрид совпадает с пакетным путём. PDR и задержка в гибриде считаются только по пробам; объём фона пишется отдельно (`fluid_*_bits`) и не выдаётся за пакетный PDR. В отличие от статьи Kiddle et al., явные пакеты по-прежнему сериализуются точно. Режим экспериментальный: Exp0 только скрининг, в полные серии он сам не переносится.
+O3 адаптирует порог и период каждого исходящего ISL. Опорный вес `w_ref` — медиана прогнозных весов активных ISL при 96 КА на чистом RF в фазе 0, `model_version` 1.
 
-`backend: cpp` вызывает необязательный модуль `orbilink._fluid`. Если модуль не собран, команда завершается ошибкой и не подменяет его Python. Исходник шага очереди: `src/orbilink/native/fluid.cpp`. Протоколы остаются в Python.
-
-Кэш положений, снимка геометрии и прогноза хранится на шаге орбиты внутри процесса и сбрасывается вместе с объектом группировки. Очереди и таблицы маршрутизации прогонов не разделяются.
+Очередь `research`: validate → Exp1 → Exp6 → Exp0 → Exp3 → Exp2 → Exp4. Максимум 512 КА. Exp7 в эту очередь не входит.
 
 ## Ограничения
 
