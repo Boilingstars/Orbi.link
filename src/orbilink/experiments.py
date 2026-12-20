@@ -838,6 +838,8 @@ class HyperparameterSearch:
         executed.extend(refine_specs)
 
         # Freeze before the independent check. Diagnostic data never enter selection.
+        c.filters["sizes"] = old_sizes
+        c.timing = old_timing
         c._write_manifest(planned, extra={"executed": len(executed)})
         self._freeze(candidates, winners, [], [s.run_id(c.ctx, c.source) for s in executed])
         diagnostic_results = self._run_diagnostic(2, winners)
@@ -863,6 +865,7 @@ class HyperparameterSearch:
         c.filters["sizes"] = old_sizes
         c.timing = old_timing
         validation_rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in validation_specs])
+        validation_rows.extend(_load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in ood_specs]))
         self._write_report(candidates, winners, validation_rows)
         info = summarize_series(c.dir)
         return c._finish(results, info)
@@ -871,52 +874,45 @@ class HyperparameterSearch:
         methods = []
         results = []
         specs_all = []
-        live: dict = {}
-        scored_partial = []
-        seen: set = set()
         self.c.filters["sizes"] = [96]
         preset = self._research_candidates(fam, winners)
         budget = int((self.search.get("budget") or {}).get(fam["id"], len(preset) or 16))
         start = skip
         stop = budget if limit is None else min(budget, skip + limit)
+        self._seen = getattr(self, "_seen", {})
+        seen = self._seen.setdefault(fam["id"], set())
 
+        # Full 300 s runs, two candidates at a time, so six scenario jobs can share the pool.
+        pending: list[MethodConfig] = []
         for index in range(start, stop):
             method = preset[index] if fam["id"] not in ("O1", "O2") else self._ask_candidate(fam, seen)
             if method is None:
                 break
 
             methods.append(method)
-            specs = self.c.plan([method], seeds=self.calibration_seeds, phase="search")
-            specs_all.extend(specs)
-            partial_rows = self._advance_many(specs, live)
-            scored = self._score(fam, [method], partial_rows)[0]
-            self._family_ref = getattr(self, "_family_ref", {})
-            if fam["id"] not in self._family_ref and scored["objective_mean"]:
-                self._family_ref[fam["id"]] = float(scored["objective_mean"])
-
-            scored_partial.append(scored)
-            self._tell_search(fam, method, scored)
-            self._log_search(fam, method, scored, "partial")
-
-        # Keep the better half after 150 s, then continue the same runs to 300 s.
-        ranked = sorted(scored_partial, key=lambda row: self._rank_score(row))
-        keep_n = max(2, math.ceil(len(ranked) / 2))
-        survivors = {row["candidate"] for row in ranked[:keep_n]}
-        for row in ranked:
-            if self._protect_from_prune(row):
-                survivors.add(row["candidate"])
-
-        final_rows = []
-        for spec in specs_all:
-            run_id = spec.run_id(self.c.ctx, self.c.source)
-            handle = live.get(run_id)
-            if spec.method.method_id not in survivors:
-                self._store_partial(spec, handle)
+            pending.append(method)
+            if len(pending) < 2 and index + 1 < stop:
                 continue
 
-            results.append(self._finish_search(spec, handle))
-            final_rows.extend(_load_rows(self.c.dir, [run_id]))
+            batch_specs = []
+            for item in pending:
+                batch_specs.extend(self.c.plan([item], seeds=self.calibration_seeds, phase="search"))
 
+            specs_all.extend(batch_specs)
+            results.extend(self.c.execute(batch_specs))
+            rows = _load_rows(self.c.dir, [s.run_id(self.c.ctx, self.c.source) for s in batch_specs])
+            for item in pending:
+                scored = self._score(fam, [item], rows)[0]
+                self._family_ref = getattr(self, "_family_ref", {})
+                if fam["id"] not in self._family_ref and scored["objective_mean"]:
+                    self._family_ref[fam["id"]] = float(scored["objective_mean"])
+
+                self._tell_search(fam, item, scored)
+                self._log_search(fam, item, scored, "full")
+
+            pending = []
+
+        final_rows = _load_rows(self.c.dir, [s.run_id(self.c.ctx, self.c.source) for s in specs_all])
         return self._score(fam, methods, final_rows), results, specs_all
 
     def _refine_families(self, families: list[dict], kept: dict, winners: dict) -> list[dict]:
@@ -1094,7 +1090,7 @@ class HyperparameterSearch:
                 continue
 
             seen.add(key)
-            method = MethodConfig(f"{fam['id']}#{len(seen) - 1:03d}", base.protocol, "candidate", point, str(key), False)
+            method = MethodConfig(f"{fam['id']}#{trial.number:03d}", base.protocol, "candidate", point, str(key), False)
             self._trials = getattr(self, "_trials", {})
             self._trials[method.method_id] = trial
             return method
@@ -1212,21 +1208,31 @@ class HyperparameterSearch:
         for n in (48, 96):
             for seed in (110, 111, 112):
                 pair = [r for r in rows if r.get("n") == n and r.get("seed") == seed]
-                b3 = next((r for r in pair if r.get("method") in (f"B3_threshold#tuned{round_id}", "B3_threshold#frozen")), None)
-                o1 = next((r for r in pair if r.get("method") in (f"O1#tuned{round_id}", "O1#frozen")), None)
-                if b3 is None:
-                    b3 = next((r for r in pair if r.get("method") == "B3_threshold"), None)
+                tuned_b3 = next((r for r in pair if r.get("method") in (f"B3_threshold#tuned{round_id}", "B3_threshold#frozen")), None)
+                tuned_o1 = next((r for r in pair if r.get("method") in (f"O1#tuned{round_id}", "O1#frozen")), None)
+                if tuned_b3 and tuned_o1:
+                    r_b3 = tuned_b3.get("control_traffic_bps") or 0.0
+                    r_o1 = tuned_o1.get("control_traffic_bps") or 0.0
+                    save = None if not r_b3 else 100.0 * (1.0 - r_o1 / r_b3)
+                    out.append({"round": round_id, "n": n, "seed": seed, "pair": "tuned", "saving_pct": save,
+                                "pdr_b3": tuned_b3.get("pdr"), "pdr_o1": tuned_o1.get("pdr"),
+                                "stretch_b3": tuned_b3.get("stretch_violation_eps0.1"), "stretch_o1": tuned_o1.get("stretch_violation_eps0.1")})
 
-                if o1 is None:
-                    o1 = next((r for r in pair if r.get("method") == "O1"), None)
-                if not b3 or not o1:
-                    continue
+                base_b3 = next((r for r in pair if r.get("method") == "B3_threshold"), None)
+                base_o1 = next((r for r in pair if r.get("method") == "O1"), None)
+                if round_id == 1 and base_b3 and base_o1:
+                    r_b3 = base_b3.get("control_traffic_bps") or 0.0
+                    r_o1 = base_o1.get("control_traffic_bps") or 0.0
+                    save = None if not r_b3 else 100.0 * (1.0 - r_o1 / r_b3)
+                    out.append({"round": round_id, "n": n, "seed": seed, "pair": "baseline", "saving_pct": save,
+                                "pdr_b3": base_b3.get("pdr"), "pdr_o1": base_o1.get("pdr")})
 
-                r_b3 = b3.get("control_traffic_bps") or 0.0
-                r_o1 = o1.get("control_traffic_bps") or 0.0
-                save = None if not r_b3 else 100.0 * (1.0 - r_o1 / r_b3)
-                out.append({"round": round_id, "n": n, "seed": seed, "pair": "tuned", "saving_pct": save,
-                            "pdr_b3": b3.get("pdr"), "pdr_o1": o1.get("pdr")})
+                for method_id in ("O2#frozen", "O3#frozen"):
+                    extra = next((r for r in pair if r.get("method") == method_id), None)
+                    if extra:
+                        out.append({"round": round_id, "n": n, "seed": seed, "pair": method_id,
+                                    "control_traffic_bps": extra.get("control_traffic_bps"), "pdr": extra.get("pdr"),
+                                    "stretch_violation_eps0.1": extra.get("stretch_violation_eps0.1")})
 
         path = self.c.dir / "early_results.csv"
         previous = read_csv(path) if path.exists() else []

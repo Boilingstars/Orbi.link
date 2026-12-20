@@ -125,6 +125,14 @@ def _run_queue(args) -> int:
         )
         frozen = Path(args.out) / "exp6" / args.profile / "frozen_protocols.yaml"
         if name == "exp6" and frozen.exists():
+            from orbilink.config import load_protocols
+
+            loaded = load_protocols(frozen)
+            meta_partial = loaded.smoke_only
+            if args.run and meta_partial:
+                print(f"exp6 {args.profile}: frozen file is partial or smoke-only; later stages are blocked")
+                return 1
+
             protocols = str(frozen)
         print(status["summary_line"])
         failed += int(status["failed"])
