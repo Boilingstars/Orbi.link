@@ -53,7 +53,7 @@ from orbilink.config import (
 )
 from orbilink.constellation import Constellation
 from orbilink.control.wire_format import data_packet_bits
-from orbilink.metrics import PRIMARY_METRICS, MetricObserver, aggregate
+from orbilink.metrics import PRIMARY_METRICS, MetricObserver, aggregate, stretch_violation_fraction
 from orbilink.orbit import EARTH_RADIUS_M
 from orbilink.provenance import environment, read_json, source_hash, stable_hash, to_jsonable, write_json
 from orbilink.rf_channel import RadioModel
@@ -740,25 +740,29 @@ class HyperparameterSearch:
         for fam in self.families:
             selected = replace(self.c.ctx.protocols.method(fam["base"]), method_id=f"{fam['id']}#ood")
             for seed in validate_seeds:
-                for n, level in ((48, "high"), (96, "moderate"), (96, "high"), (256, "moderate"), (512, "moderate")):
-                    scenario = ScenarioConfig(id=f"OOD_{level}_N{n}", n=n, rho=0.3 if level == "moderate" else 0.7)
+                for scenario in self._ood_scenarios():
                     period = self.c.ctx.world(scenario).period_s
                     base_phase = (seed - 150) % 3
                     for w in (base_phase, base_phase + 3):
                         sc = replace(scenario, phase_s=w * period / 6.0, window_index=w, id=f"{scenario.id}_W{w}")
                         specs.append(RunSpec(self.c.name, self.c.profile, sc, selected, seed, ood_timing, "ood"))
 
-        # Early paired check: four methods, two cells, three diagnostic seeds, two rounds.
+        # Round 1 compares default and current B3/O1. Round 2 compares frozen B3, O1, O2 and O3.
         diag_timing = replace(self.c.timing, warmup_s=30.0, measure_s=120.0, drain_s=5.0, phase_pairs=False)
-        for round_id in (1, 2):
-            for method_id in ("B3_threshold", "O1"):
-                method = self.c.ctx.protocols.method(method_id)
-                for n, level, rho in ((48, "moderate", 0.3), (96, "high", 0.7)):
-                    scenario = ScenarioConfig(id=f"DIAG{round_id}_{level}_N{n}", n=n, rho=rho)
-                    for seed in diagnostic_seeds:
-                        specs.append(RunSpec(self.c.name, self.c.profile, scenario, method, seed, diag_timing, "diagnostic"))
-                        tuned = replace(method, method_id=f"{method_id}#tuned{round_id}")
-                        specs.append(RunSpec(self.c.name, self.c.profile, scenario, tuned, seed, diag_timing, "diagnostic"))
+        for n, level, rho in ((48, "moderate", 0.3), (96, "high", 0.7)):
+            scenario = ScenarioConfig(id=f"DIAG1_{level}_N{n}", n=n, rho=rho)
+            for seed in diagnostic_seeds:
+                for method_id in ("B3_threshold", "O1"):
+                    method = self.c.ctx.protocols.method(method_id)
+                    specs.append(RunSpec(self.c.name, self.c.profile, scenario, method, seed, diag_timing, "diagnostic"))
+                    specs.append(RunSpec(self.c.name, self.c.profile, scenario, replace(method, method_id=f"{method_id}#tuned1"), seed, diag_timing, "diagnostic"))
+
+        for n, level, rho in ((48, "moderate", 0.3), (96, "high", 0.7)):
+            scenario = ScenarioConfig(id=f"DIAG2_{level}_N{n}", n=n, rho=rho)
+            for seed in diagnostic_seeds:
+                for method_id in ("B3_threshold", "O1", "O2", "O3"):
+                    method = self.c.ctx.protocols.method(method_id)
+                    specs.append(RunSpec(self.c.name, self.c.profile, scenario, replace(method, method_id=f"{method_id}#frozen"), seed, diag_timing, "diagnostic"))
 
         self.c.filters["sizes"] = old_sizes
         return specs
@@ -778,25 +782,44 @@ class HyperparameterSearch:
         self._write_early_report("Exp6 started", [])
         diagnostic_started = False
 
-        # Search independent families first. O2 waits until O1 is refined.
+        # Starter group first: four O1 and four B3 points, then the early paired check.
         c.filters["sizes"] = [96]
+        starter_winners = {}
+        for fam_id, limit in (("B3_threshold", 4), ("O1", 4)):
+            fam = next(item for item in self.families if item["id"] == fam_id)
+            scored, fam_results, fam_specs = self._search_family(fam, winners, limit=limit)
+            results.extend(fam_results)
+            executed.extend(fam_specs)
+            candidates.extend(scored)
+            starter_winners[fam_id] = self._select(scored)
+
+        diagnostic_results = self._run_diagnostic(1, starter_winners)
+        results.extend(diagnostic_results)
+        executed.extend(getattr(self, "_last_diagnostic_specs", []))
+        diagnostic_started = True
+        self._check_deadline(results)
+
         for fam in self.families:
             if fam.get("after"):
                 continue
 
-            scored, fam_results, fam_specs = self._search_family(fam, winners)
+            scored, fam_results, fam_specs = self._search_family(fam, winners, skip=4 if fam["id"] in ("O1", "B3_threshold") else 0)
             results.extend(fam_results)
             executed.extend(fam_specs)
             candidates.extend(scored)
-            scored.sort(key=lambda row: (row["objective_mean"] is None, row["objective_mean"] if row["objective_mean"] is not None else 1e99))
+            if fam["id"] in starter_winners:
+                previous = [row for row in candidates if row["family"] == fam["id"]]
+                scored = previous
+
+            scored.sort(key=lambda row: (not row["feasible"], row["objective_mean"] if row["objective_mean"] is not None else 1e99))
             kept[fam["id"]] = scored[:2]
             winners[fam["id"]] = self._select(scored)
-            if not diagnostic_started and "O1" in winners and "B3_threshold" in winners:
-                results.extend(self._run_diagnostic(1, winners))
-                diagnostic_started = True
+            self._check_deadline(results)
 
         # Refine O1, B3 and B5 before O2 inherits the finished O1 point.
-        results.extend(self._refine_families([fam for fam in self.families if not fam.get("after")], kept, winners))
+        refine_results, refine_specs = self._refine_families([fam for fam in self.families if not fam.get("after")], kept, winners)
+        results.extend(refine_results)
+        executed.extend(refine_specs)
 
         for fam in self.families:
             if not fam.get("after"):
@@ -810,12 +833,16 @@ class HyperparameterSearch:
             kept[fam["id"]] = scored[:2]
             winners[fam["id"]] = self._select(scored)
 
-        results.extend(self._refine_families([fam for fam in self.families if fam.get("after")], kept, winners))
+        refine_results, refine_specs = self._refine_families([fam for fam in self.families if fam.get("after")], kept, winners)
+        results.extend(refine_results)
+        executed.extend(refine_specs)
 
         # Freeze before the independent check. Diagnostic data never enter selection.
         c._write_manifest(planned, extra={"executed": len(executed)})
         self._freeze(candidates, winners, [], [s.run_id(c.ctx, c.source) for s in executed])
-        results.extend(self._run_diagnostic(2, winners))
+        diagnostic_results = self._run_diagnostic(2, winners)
+        results.extend(diagnostic_results)
+        executed.extend(getattr(self, "_last_diagnostic_specs", []))
         self._write_early_report("after freeze", results)
 
         validate_seeds = list(c.exp.seeds.get("research_validation", self.validation_seeds))
@@ -828,25 +855,32 @@ class HyperparameterSearch:
             validation_specs.extend(c.plan([method], seeds=validate_seeds, phase="validation"))
 
         results.extend(c.execute(validation_specs))
-        results.extend(c.execute([spec for spec in planned if spec.phase == "ood"]))
+        ood_specs = self._ood_specs(winners, validate_timing, validate_seeds)
+        results.extend(c.execute(ood_specs))
+        executed.extend(validation_specs)
+        executed.extend(ood_specs)
+        c._write_manifest(executed)
         c.filters["sizes"] = old_sizes
         c.timing = old_timing
         validation_rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in validation_specs])
-        self._write_outputs(candidates, winners, validation_rows, [s.run_id(c.ctx, c.source) for s in executed])
+        self._write_report(candidates, winners, validation_rows)
         info = summarize_series(c.dir)
         return c._finish(results, info)
 
-    def _search_family(self, fam: dict, winners: dict) -> tuple[list[dict], list[dict], list[RunSpec]]:
+    def _search_family(self, fam: dict, winners: dict, limit: int | None = None, skip: int = 0) -> tuple[list[dict], list[dict], list[RunSpec]]:
         methods = []
         results = []
         specs_all = []
         live: dict = {}
         scored_partial = []
         seen: set = set()
+        self.c.filters["sizes"] = [96]
         preset = self._research_candidates(fam, winners)
         budget = int((self.search.get("budget") or {}).get(fam["id"], len(preset) or 16))
+        start = skip
+        stop = budget if limit is None else min(budget, skip + limit)
 
-        for index in range(budget):
+        for index in range(start, stop):
             method = preset[index] if fam["id"] not in ("O1", "O2") else self._ask_candidate(fam, seen)
             if method is None:
                 break
@@ -854,15 +888,15 @@ class HyperparameterSearch:
             methods.append(method)
             specs = self.c.plan([method], seeds=self.calibration_seeds, phase="search")
             specs_all.extend(specs)
-            partial_rows = []
-            for spec in specs:
-                row, handle = self._advance_search(spec, 150.0)
-                live[spec.run_id(self.c.ctx, self.c.source)] = handle
-                partial_rows.append(row)
-
+            partial_rows = self._advance_many(specs, live)
             scored = self._score(fam, [method], partial_rows)[0]
+            self._family_ref = getattr(self, "_family_ref", {})
+            if fam["id"] not in self._family_ref and scored["objective_mean"]:
+                self._family_ref[fam["id"]] = float(scored["objective_mean"])
+
             scored_partial.append(scored)
             self._tell_search(fam, method, scored)
+            self._log_search(fam, method, scored, "partial")
 
         # Keep the better half after 150 s, then continue the same runs to 300 s.
         ranked = sorted(scored_partial, key=lambda row: self._rank_score(row))
@@ -888,35 +922,44 @@ class HyperparameterSearch:
     def _refine_families(self, families: list[dict], kept: dict, winners: dict) -> list[dict]:
         c = self.c
         old_timing = c.timing
+        old_sizes = c.filters["sizes"]
         c.filters["sizes"] = [48, 96, 256]
         refine_timing = replace(old_timing, measure_s=240.0, phase_windows=None, phase_pairs=False)
         refine_seeds = list(c.exp.seeds.get("research_refine", ()))
         results = []
-        for fam in families:
-            methods = [row["method"] for row in kept[fam["id"]]]
-            specs = [replace(spec, timing=refine_timing) for spec in c.plan(methods, seeds=refine_seeds, phase="refine")]
-            results.extend(c.execute(specs))
-            rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
-            scored = self._score(fam, methods, rows)
-            scored.sort(key=lambda row: (not row["feasible"], row["worst_violation"] if row["worst_violation"] is not None else 1e99))
-            winners[fam["id"]] = self._select(scored)
+        all_specs = []
+        try:
+            for fam in families:
+                methods = [row["method"] for row in kept[fam["id"]]]
+                specs = [replace(spec, timing=refine_timing) for spec in c.plan(methods, seeds=refine_seeds, phase="refine")]
+                all_specs.extend(specs)
+                results.extend(c.execute(specs))
+                rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
+                scored = self._score(fam, methods, rows)
+                scored.sort(key=lambda row: (not row["feasible"], row["worst_violation"] if row["worst_violation"] is not None else 1e99))
+                winners[fam["id"]] = self._select(scored)
+        finally:
+            c.filters["sizes"] = old_sizes
+            c.timing = old_timing
 
-        c.timing = old_timing
-        return results
+        return results, all_specs
 
     def _run_diagnostic(self, round_id: int, winners: dict) -> list[dict]:
         planned = [spec for spec in self._research_planned_specs() if spec.phase == "diagnostic" and spec.scenario.id.startswith(f"DIAG{round_id}_")]
         tuned = []
         for spec in planned:
             method = spec.method
-            if "#tuned" in method.method_id:
+            if "#tuned" in method.method_id or method.method_id.endswith("#frozen"):
                 base = method.method_id.split("#", 1)[0]
-                family = "B3_threshold" if base == "B3_threshold" else "O1"
+                family = {"B3_threshold": "B3_threshold", "O1": "O1", "O2": "O2", "O3": "O2"}.get(base, base)
                 if family in winners:
                     method = replace(winners[family]["method"], method_id=method.method_id)
+                if base == "O3" and "O1" in winners and "O2" in winners:
+                    method = replace(self._o3_method(winners), method_id=method.method_id)
 
             tuned.append(replace(spec, method=method))
 
+        self._last_diagnostic_specs = tuned
         results = self.c.execute(tuned)
         self._write_early_pairs(round_id, tuned)
         return results
@@ -991,6 +1034,9 @@ class HyperparameterSearch:
             return self._candidates(fam, winners)[: int((self.search.get("budget") or {}).get(fam["id"], 8))]
 
         import optuna
+
+        if fam["id"] in getattr(self, "_studies", {}):
+            return []
 
         base = self.c.ctx.protocols.method(fam["base"])
         params = copy.deepcopy(base.params)
@@ -1067,20 +1113,20 @@ class HyperparameterSearch:
             violation = item["violation"]
             constraints.append(0.0 if violation is None else violation - self.delta)
 
-        trial.set_constraint("cells", tuple(constraints) if constraints else (0.0,))
-        study.tell(trial, value)
+        trial.set_constraint("cells", max(constraints) if constraints else 0.0)
+        study.tell(trial, value if scored["objective_mean"] is None else float(scored["objective_mean"]))
 
     def _rank_score(self, scored: dict) -> float:
         objective = scored["objective_mean"]
+        if objective is None:
+            return 1e9
+
+        ref = getattr(self, "_family_ref", {}).get(scored.get("family"), 1.0)
+        if scored["feasible"]:
+            return float(objective) / (float(objective) + ref)
+
         worst = scored["worst_violation"]
-        if worst is None:
-            return float(objective) if objective is not None else 1e9
-
-        if scored["feasible"] and objective is not None:
-            ref = max(objective, 1e-9)
-            return objective / (objective + ref)
-
-        return 1.0 + max(0.0, worst - self.delta)
+        return 1.0 + max(0.0, (worst or 0.0) - self.delta)
 
     def _protect_from_prune(self, scored: dict) -> bool:
         if scored["candidate"].endswith("#000") or scored["candidate"].endswith("#001"):
@@ -1099,16 +1145,18 @@ class HyperparameterSearch:
         tape = make_tape(ctx.sim, world, spec.scenario, spec.seed, warmup, warmup + full_measure, warmup + full_measure + drain)
         sim = build_simulator(world, tape, ctx.sim, spec.scenario, spec.method, ctx.protocols, (warmup, full_measure, drain), spec.seed)
         sim.start()
-        sim.advance(warmup + min(measure_s, full_measure))
+        elapsed = min(measure_s, full_measure)
+        sim.advance(warmup + elapsed)
         obs = sim.observer
         pdr = (obs.delivered / obs.generated) if obs.generated else None
-        control = sum(obs.control_bits_phase.values()) / max(measure_s, 1e-9) / spec.scenario.n
+        measure_bits = obs.control_bits_phase.get("measure", 0)
+        control = measure_bits / max(elapsed, 1e-9) / spec.scenario.n
         row = {
             "method": spec.method.method_id,
             "scenario": spec.scenario.id,
             "status": "ok",
             "pdr": pdr,
-            self.constraint: None,
+            self.constraint: stretch_violation_fraction(obs.stretch_finite, obs.stretch_inf, 0.1),
             self.objective: control,
             "generated": obs.generated,
         }
@@ -1164,15 +1212,20 @@ class HyperparameterSearch:
         for n in (48, 96):
             for seed in (110, 111, 112):
                 pair = [r for r in rows if r.get("n") == n and r.get("seed") == seed]
-                b3 = next((r for r in pair if str(r.get("method", "")).startswith("B3_threshold")), None)
-                o1 = next((r for r in pair if str(r.get("method", "")).startswith("O1")), None)
+                b3 = next((r for r in pair if r.get("method") in (f"B3_threshold#tuned{round_id}", "B3_threshold#frozen")), None)
+                o1 = next((r for r in pair if r.get("method") in (f"O1#tuned{round_id}", "O1#frozen")), None)
+                if b3 is None:
+                    b3 = next((r for r in pair if r.get("method") == "B3_threshold"), None)
+
+                if o1 is None:
+                    o1 = next((r for r in pair if r.get("method") == "O1"), None)
                 if not b3 or not o1:
                     continue
 
                 r_b3 = b3.get("control_traffic_bps") or 0.0
                 r_o1 = o1.get("control_traffic_bps") or 0.0
                 save = None if not r_b3 else 100.0 * (1.0 - r_o1 / r_b3)
-                out.append({"round": round_id, "n": n, "seed": seed, "saving_pct": save,
+                out.append({"round": round_id, "n": n, "seed": seed, "pair": "tuned", "saving_pct": save,
                             "pdr_b3": b3.get("pdr"), "pdr_o1": o1.get("pdr")})
 
         path = self.c.dir / "early_results.csv"
@@ -1190,6 +1243,85 @@ class HyperparameterSearch:
             lines.append("Early deadline window: 12 h reached, hard stop at 16 h.")
 
         (self.c.dir / "selection_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _ood_scenarios(self) -> list[ScenarioConfig]:
+        return [
+            ScenarioConfig(id="OOD_high_k10_N48", n=48, rho=0.7, burst_multiplier=2.0, background_interference_ratio=10.0),
+            ScenarioConfig(id="OOD_moderate_rho1.1_N96", n=96, rho=1.1, burst_multiplier=1.25, background_interference_ratio=0.1),
+            ScenarioConfig(id="OOD_high_hotspot_N96", n=96, rho=0.7, burst_multiplier=2.0, background_interference_ratio=1.0,
+                           traffic_profile="hotspot", hotspot_fraction=0.5, hotspot_count=4),
+            ScenarioConfig(id="OOD_moderate_sat_N256", n=256, rho=0.3, burst_multiplier=1.25, background_interference_ratio=0.1,
+                           scheduled_sat_failures=({"start_s": 45.0, "duration_s": 15.0, "pick": "random"},)),
+            ScenarioConfig(id="OOD_moderate_N512", n=512, rho=0.3, burst_multiplier=1.25, background_interference_ratio=0.1),
+        ]
+
+    def _ood_specs(self, winners: dict, timing, seeds) -> list[RunSpec]:
+        specs = []
+        for fam in self.families:
+            method = replace(winners[fam["id"]]["method"], method_id=f"{fam['id']}#ood")
+            for seed in seeds:
+                for scenario in self._ood_scenarios():
+                    period = self.c.ctx.world(scenario).period_s
+                    base = (seed - 150) % 3
+                    for w in (base, base + 3):
+                        sc = replace(scenario, phase_s=w * period / 6.0, window_index=w, id=f"{scenario.id}_W{w}")
+                        specs.append(RunSpec(self.c.name, self.c.profile, sc, method, seed, timing, "ood"))
+
+        return specs
+
+    def _o3_method(self, winners: dict) -> MethodConfig:
+        o1 = winners["O1"]["method"]
+        o2 = winners["O2"]["method"]
+        params = copy.deepcopy(o2.params)
+        threshold = dict(params.get("threshold") or {})
+        threshold.update({
+            "kind": "dual",
+            "theta0_s": o1.params.get("threshold", {}).get("theta_s", threshold.get("theta0_s", 0.001)),
+            "period0_s": o1.params.get("period_s", params.get("period_s", 5.0)),
+            "w_ref_s": 0.013374362527278517,
+            "period_min_s": 0.5,
+        })
+        params["period_s"] = threshold["period0_s"]
+        params["threshold"] = threshold
+        return MethodConfig("O3", o2.protocol, "derived", params, "derived from frozen O1/O2", True)
+
+    def _advance_many(self, specs: list[RunSpec], live: dict) -> list[dict]:
+        rows = []
+        real = getattr(self._advance_search, "__func__", None) is HyperparameterSearch._advance_search
+        if self.c.jobs <= 1 or not real:
+            for spec in specs:
+                row, handle = self._advance_search(spec, 150.0)
+                live[spec.run_id(self.c.ctx, self.c.source)] = handle
+                rows.append(row)
+
+            return rows
+
+        paths = self.c.ctx.paths()
+        with ProcessPoolExecutor(max_workers=self.c.jobs) as pool:
+            futures = [pool.submit(_advance_search_worker, paths, spec, 150.0, str(self.c.dir)) for spec in specs]
+            for fut, spec in zip(futures, specs):
+                row = fut.result()
+                live[spec.run_id(self.c.ctx, self.c.source)] = None
+                rows.append(row)
+
+        return rows
+
+    def _check_deadline(self, results: list) -> None:
+        elapsed_h = (time.perf_counter() - self.started) / 3600.0
+        if elapsed_h < 16.0:
+            return
+
+        if not (self.c.dir / "early_results.csv").exists():
+            self._write_early_report("stopped at 16 h without a diagnostic pair", results)
+            raise ConfigError("Exp6 reached 16 h without a paired diagnostic result")
+
+    def _log_search(self, fam: dict, method: MethodConfig, scored: dict, stage: str) -> None:
+        path = self.c.dir / "search_log.jsonl"
+        row = {"family": fam["id"], "candidate": method.method_id, "stage": stage,
+               "objective": scored.get("objective_mean"), "violation": scored.get("worst_violation"),
+               "elapsed_s": time.perf_counter() - self.started}
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row) + "\n")
 
     def _candidates(self, fam: dict, winners: dict) -> list[MethodConfig]:
         base = self.c.ctx.protocols.method(fam["base"])
@@ -1326,7 +1458,7 @@ class HyperparameterSearch:
             "constraint": f"mean over seeds of {self.constraint} <= {self.delta} in every calibration scenario",
             "selection": {fam["id"]: {"candidate": winners[fam["id"]]["candidate"], "status": winners[fam["id"]]["selection_status"],
                                        "varied": winners[fam["id"]]["varied"]} for fam in self.families},
-            "untuned_smoke": c.profile != "full",
+            "untuned_smoke": c.profile == "smoke",
             "calibration_complete": complete,
             "partial": not complete,
             "partial_reason": reason,
@@ -1517,6 +1649,15 @@ def _write_progress(out_root: Path, row: dict) -> None:
 def read_csv(path: Path) -> list[dict]:
     with open(path, newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
+
+
+def _advance_search_worker(paths: dict, spec: RunSpec, measure_s: float, series_dir: str) -> dict:
+    ctx = Context(Path(paths["configs"]), Path(paths["protocols"]))
+    campaign = Campaign(spec.experiment, spec.profile, Path(series_dir).parents[1], Path(paths["configs"]), Path(paths["protocols"]),
+                        None, None, None, None, False, 1)
+    search = HyperparameterSearch(campaign)
+    row, _handle = search._advance_search(spec, measure_s)
+    return row
 
 
 def _worker(paths: dict, spec: RunSpec, run_id: str, out_dir: str, out_root: str) -> dict:

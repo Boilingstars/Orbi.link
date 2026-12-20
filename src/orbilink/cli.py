@@ -112,16 +112,20 @@ def _run_queue(args) -> int:
         print(f"validate {args.profile}: plan only, results are not written")
 
     names = ("exp1", "exp6", "exp0", "exp3", "exp2", "exp4")
+    protocols = args.protocols
     for name in names:
         status = run_campaign(
             name=name,
             profile=args.profile,
             out_root=Path(args.out),
-            protocols_path=args.protocols,
+            protocols_path=protocols,
             resume=args.resume,
             dry_run=not args.run,
             jobs=args.jobs,
         )
+        frozen = Path(args.out) / "exp6" / args.profile / "frozen_protocols.yaml"
+        if name == "exp6" and frozen.exists():
+            protocols = str(frozen)
         print(status["summary_line"])
         failed += int(status["failed"])
 

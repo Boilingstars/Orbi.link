@@ -37,6 +37,15 @@ STRETCH_EPSILONS = (0.05, 0.1, 0.2)
 CONVERGENCE_LEVELS = (0.9, 0.95, 1.0)
 STRETCH_TOL = 1e-9
 
+
+def stretch_violation_fraction(finite, inf_count: int, eps: float) -> float | None:
+    samples = len(finite) + int(inf_count)
+    if samples <= 0:
+        return None
+
+    full = np.concatenate([np.asarray(finite, dtype=float), np.full(int(inf_count), np.inf)])
+    return float((full > 1.0 + eps).mean())
+
 PRIMARY_METRICS = (
     "stretch_violation_eps0.1",
     "stretch_mean",
@@ -784,7 +793,7 @@ class MetricObserver:
         r["stretch_p95"] = float(np.percentile(full, 95, method="higher")) if samples else None
         r["stretch_p99"] = float(np.percentile(full, 99, method="higher")) if samples else None
         for eps in STRETCH_EPSILONS:
-            r[f"stretch_violation_eps{eps}"] = float((full > 1.0 + eps).mean()) if samples else None
+            r[f"stretch_violation_eps{eps}"] = stretch_violation_fraction(self.stretch_finite, self.stretch_inf, eps)
 
         if not samples:
             for key in [k for k in r if k.startswith("stretch_") and r[k] is None]:
