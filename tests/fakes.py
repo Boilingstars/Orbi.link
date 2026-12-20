@@ -51,6 +51,7 @@ class FakeView:
         self.buffer_bits = buffer_bits
         self.packet_bits = 11424
         self.processing_s = 1.0e-4
+        self.orbi_coalesce = False
         self.timers: dict = {}
         self.t = 0.0
         self.up = {e: True for e in self.own_edges}

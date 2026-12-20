@@ -1,0 +1,47 @@
+{
+  "experiments": {
+    "exp1": {
+      "research": {
+        "planned": 80,
+        "dry_run": true,
+        "updated_utc": "2026-12-20T17:11:58+00:00"
+      }
+    },
+    "exp6": {
+      "research": {
+        "planned": 923,
+        "dry_run": true,
+        "updated_utc": "2026-12-20T17:11:59+00:00"
+      }
+    },
+    "exp0": {
+      "research": {
+        "planned": 126,
+        "dry_run": true,
+        "updated_utc": "2026-12-20T17:11:59+00:00"
+      }
+    },
+    "exp3": {
+      "research": {
+        "planned": 780,
+        "dry_run": true,
+        "updated_utc": "2026-12-20T17:11:59+00:00"
+      }
+    },
+    "exp2": {
+      "research": {
+        "planned": 264,
+        "dry_run": true,
+        "updated_utc": "2026-12-20T17:11:59+00:00"
+      }
+    },
+    "exp4": {
+      "research": {
+        "planned": 180,
+        "dry_run": true,
+        "updated_utc": "2026-12-20T17:11:59+00:00"
+      }
+    }
+  },
+  "source_hash": "ed27557aca25461a"
+}

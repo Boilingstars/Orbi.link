@@ -91,16 +91,20 @@ def test_full_series_refuses_missing_or_smoke_frozen_file(tiny_configs, tmp_path
     (tiny_configs / "experiments" / "tinyfrozen.yaml").write_text(text, encoding="utf-8")
     out = tmp_path / "results"
 
-    # Without a frozen file, and with one frozen by the smoke profile of Exp6.
+    # Dry-run plans the series without a frozen file and writes no runs.
+    planned = run_campaign(name="tinyfrozen", profile="full", out_root=out, configs=tiny_configs, dry_run=True)
+    assert planned["failed"] == 0
+    assert not (out / "tinyfrozen" / "full" / "runs").exists()
+
     with pytest.raises(ConfigError):
-        run_campaign(name="tinyfrozen", profile="full", out_root=out, configs=tiny_configs, dry_run=True)
+        run_campaign(name="tinyfrozen", profile="full", out_root=out, configs=tiny_configs)
 
     frozen = yaml.safe_load((tiny_configs / "protocols.yaml").read_text(encoding="utf-8"))
     frozen["frozen_metadata"] = {"untuned_smoke": True}
     path = tmp_path / "frozen_smoke.yaml"
     path.write_text(yaml.safe_dump(frozen), encoding="utf-8")
     with pytest.raises(ConfigError):
-        run_campaign(name="tinyfrozen", profile="full", out_root=out, configs=tiny_configs, protocols_path=str(path), dry_run=True)
+        run_campaign(name="tinyfrozen", profile="full", out_root=out, configs=tiny_configs, protocols_path=str(path))
 
 
 @pytest.mark.parametrize("n", [16, 48, 96, 256, 512])

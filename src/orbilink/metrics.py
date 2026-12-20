@@ -81,6 +81,8 @@ class MetricObserver:
         self.delivered_ends_up = 0
         self.lost = defaultdict(int)
         self.lost_all = defaultdict(int)
+        self.loop_samples: list = []
+        self.loop_drops = 0
         self.delivered = 0
         self.delay_sum = 0.0
         self.delay_max = 0.0
@@ -250,6 +252,40 @@ class MetricObserver:
         self.lost_all[reason] += 1
         if pkt.cohort:
             self.lost[reason] += 1
+
+    def on_loop_revisit(self, sim, pkt, node: int, next_edge, visits: int, dropped: bool, hops_before: int) -> None:
+        if dropped:
+            self.loop_drops += 1
+
+        limit = int(getattr(sim.cfg, "loop_sample_limit", 0) or 0)
+        if limit <= 0 or len(self.loop_samples) >= limit:
+            return
+
+        protocol = sim.protocols[node]
+        next_hop = None if next_edge is None else int(sim.graph.head[next_edge])
+        table_age = None
+        weight_now = None
+        if next_edge is not None and protocol is not None:
+            times = protocol.info_times(next_edge) if hasattr(protocol, "info_times") else (None, None)
+            stamp = times[1] if times[1] is not None else times[0]
+            table_age = None if stamp is None else sim.t - stamp
+            weight_now = protocol.estimate(next_edge) if hasattr(protocol, "estimate") else None
+
+        self.loop_samples.append({
+            "t": sim.t,
+            "pid": pkt.pid,
+            "node": node,
+            "path": list(pkt.path),
+            "next_hop": next_hop,
+            "visits": visits,
+            "hops": hops_before,
+            "ttl": pkt.ttl,
+            "age_s": sim.t - pkt.birth,
+            "table_age_s": table_age,
+            "weight": weight_now,
+            "dropped": dropped,
+            "local_requeue": hops_before == pkt.hops,
+        })
 
     def on_transmitted(self, e: int, pkt, start_t: float, end_t: float) -> None:
         in_window = self.warmup_end <= end_t < self.measure_end
@@ -772,6 +808,7 @@ class MetricObserver:
         r["orbi_weight_fallback"] = int(self.total.get("orbi_weight_fallback", 0))
         r["orbi_incompatible_version"] = int(self.total.get("orbi_incompatible_version", 0))
         r["loop_revisits"] = int(w.get("loop_revisits", 0))
+        r["loop_drops"] = int(self.loop_drops)
         r["rerouted_on_detection"] = int(w.get("rerouted_on_detection", 0))
 
         # Route stretch over snapshots with a true path.

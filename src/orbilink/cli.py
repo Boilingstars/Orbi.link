@@ -11,6 +11,12 @@ from pathlib import Path
 
 
 def main(argv: list[str] | None = None) -> int:
+    import os
+
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    os.environ.setdefault("MKL_NUM_THREADS", "1")
+    os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
     parser = build_parser()
     args = parser.parse_args(argv)
     return int(args.handler(args) or 0)
@@ -58,7 +64,16 @@ def build_parser() -> argparse.ArgumentParser:
     queue.add_argument("--resume", action="store_true")
     queue.add_argument("--run", action="store_true", help="execute the planned stages")
     queue.add_argument("--protocols", default=None)
+    queue.add_argument("--configs", default=None, help="configs directory (default: ./configs)")
+    queue.add_argument("--pilot-choice", default=None, help="pilot choice.yaml applied before a research run")
     queue.set_defaults(handler=_run_queue)
+
+    # Short model pilot on seeds 90-91, before a new research series.
+    pilot = sub.add_parser("pilot", help="run the short model pilot and freeze the choice")
+    pilot.add_argument("--jobs", type=int, default=1)
+    pilot.add_argument("--out", default="results/pilot_v2")
+    pilot.add_argument("--configs", default=None)
+    pilot.set_defaults(handler=_run_pilot)
 
     return parser
 
@@ -98,44 +113,77 @@ def _run_experiment(args) -> int:
     return 0 if status["failed"] == 0 else 1
 
 
-def _run_queue(args) -> int:
-    from orbilink.experiments import run_campaign
+def _run_pilot(args) -> int:
+    from orbilink.pilot import run_pilot
 
-    from orbilink.experiments import run_validation
+    status = run_pilot(out_root=Path(args.out), configs=Path(args.configs) if args.configs else None, jobs=args.jobs)
+    print(status["summary_line"])
+    return 0 if status["failed"] == 0 else 1
+
+
+def _run_queue(args) -> int:
+    from orbilink.config import load_protocols
+    from orbilink.experiments import frozen_ready, run_campaign, run_validation
+    from orbilink.pilot import apply_choice
+
+    configs = Path(args.configs) if args.configs else None
+    if args.run and args.profile == "research":
+        choice = Path(args.pilot_choice) if args.pilot_choice else Path(args.out) / "pilot" / "choice.yaml"
+        if not choice.exists():
+            alt = Path("results/pilot_v2/choice.yaml")
+            choice = alt if alt.exists() else choice
+
+        if not choice.exists():
+            print("research queue needs a frozen pilot choice; run: python -m orbilink pilot --out results/pilot_v2")
+            return 1
+
+        apply_choice(configs or Path("configs"), choice)
 
     failed = 0
     if args.run:
         report = run_validation(profile=args.profile, out_root=Path(args.out))
         print(report["summary_line"])
         failed += 0 if report["status"] == "PASS" else 1
+        if failed:
+            return 1
     else:
         print(f"validate {args.profile}: plan only, results are not written")
 
     names = ("exp1", "exp6", "exp0", "exp3", "exp2", "exp4")
     protocols = args.protocols
     for name in names:
-        status = run_campaign(
-            name=name,
-            profile=args.profile,
-            out_root=Path(args.out),
-            protocols_path=protocols,
-            resume=args.resume,
-            dry_run=not args.run,
-            jobs=args.jobs,
-        )
-        frozen = Path(args.out) / "exp6" / args.profile / "frozen_protocols.yaml"
-        if name == "exp6" and frozen.exists():
-            from orbilink.config import load_protocols
+        try:
+            status = run_campaign(
+                name=name,
+                profile=args.profile,
+                out_root=Path(args.out),
+                configs=configs,
+                protocols_path=protocols,
+                resume=args.resume,
+                dry_run=not args.run,
+                jobs=args.jobs,
+            )
+        except Exception as exc:
+            print(f"{name} {args.profile}: {exc}")
+            return 1
 
-            loaded = load_protocols(frozen)
-            meta_partial = loaded.smoke_only
-            if args.run and meta_partial:
-                print(f"exp6 {args.profile}: frozen file is partial or smoke-only; later stages are blocked")
-                return 1
-
-            protocols = str(frozen)
         print(status["summary_line"])
         failed += int(status["failed"])
+        if args.run and status["failed"]:
+            print(f"{name} {args.profile}: stage failed; later stages are blocked")
+            return 1
+
+        frozen = Path(args.out) / "exp6" / args.profile / "frozen_protocols.yaml"
+        if name == "exp6":
+            if args.run:
+                ready, reason = frozen_ready(frozen, args.profile)
+                if not ready:
+                    print(f"exp6 {args.profile}: {reason}; later stages are blocked")
+                    return 1
+
+                protocols = str(frozen)
+            elif frozen.exists():
+                protocols = str(frozen)
 
     return 0 if failed == 0 else 1
 

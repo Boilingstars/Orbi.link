@@ -1,0 +1,19 @@
+# Simplified nominal channel: fixed rate whenever SNR >= gamma_min. Separate profile;
+# its results are never mixed with rf_parametric results in one table.
+profile: nominal_capped
+tx_power_w: 5.0
+tx_gain_dbi: 38.0
+rx_gain_dbi: 38.0
+frequency_hz: 23.0e9
+bandwidth_hz: 2.0e6
+system_noise_temp_k: 500.0
+extra_loss_db: 3.0
+efficiency: 0.7
+snr_min_db: 5.0
+rate_cap_bps: null
+nominal_rate_bps: 10.0e6   # the 10 Mbit/s model channel used in the article
+max_range_m: 6.0e6
+los_margin_m: 80.0e3
+processing_delay_s: 1.0e-4
+max_doppler_hz: null
+source: "synthetic; nominal 10 Mbit/s per direction as in article section II"

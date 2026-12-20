@@ -1,0 +1,47 @@
+# Exp4 — pure failures and switches, no interference and no load sweep. Fixed moderate
+# load. Single failures pick the element deterministically from the failure stream of
+# the tape (an ISL active at the failure time); start and recovery are both scheduled.
+# The pre-event window, the failure and the transient are separated in events.csv and
+# metrics_timeseries.csv. Read them apart: physical_outage_mean_s (the element was up),
+# detection_latency_mean_s, convergence100_mean_s. There is no single delivery-restoration
+# threshold. A physical partition/re-merge check runs on a deterministic
+# synthetic graph in tests (tests/integration/test_flooding.py), not here.
+name: exp4
+stage: final
+description: Отказы и переключения, N=96 и 256, фиксированная умеренная нагрузка.
+requires_frozen: true
+methods: [B3_threshold, B4, B5, O1, O2]
+seeds:
+  smoke: [200]
+  research: [200, 201, 202]
+  full: [200, 201, 202, 203, 204]
+profiles:
+  smoke: {warmup_s: 2.0, measure_s: 12.0, drain_s: 2.0, sizes: [96], levels: [isl_5s, planned]}
+  research: {warmup_s: 60.0, measure_s: 300.0, drain_s: 5.0, sizes: [96, 256]}
+  full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
+scenario_defaults:
+  radio: rf
+  rho: 0.3
+series:
+  - id: single_isl
+    sizes: [96, 256]
+    levels:
+      - id: isl_5s
+        scheduled_isl_failures: [{start_frac: 0.3, duration_s: 5.0, pick: active}]
+      - id: isl_30s
+        scheduled_isl_failures: [{start_frac: 0.3, duration_s: 30.0, pick: active}]
+      - id: isl_120s
+        scheduled_isl_failures: [{start_frac: 0.3, duration_s: 120.0, pick: active}]
+  - id: single_sat
+    sizes: [96, 256]
+    levels:
+      - id: sat_60s
+        scheduled_sat_failures: [{start_frac: 0.3, duration_s: 60.0, pick: random}]
+  - id: multi_isl
+    sizes: [96, 256]
+    levels:
+      - {id: multi_isl, isl_failure_rate_per_orbit: 0.2, isl_failure_duration_frac: 0.01}
+  - id: planned
+    sizes: [96, 256]
+    levels:
+      - {id: planned}

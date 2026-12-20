@@ -130,10 +130,23 @@ class SimConfig:
     reservoir_size: int
     convergence_nodes: int = 128
     convergence_max_active: int = 64
+    queue_estimate: str = "raw"
+    queue_ema_tau_s: float = 1.0
+    orbi_coalesce: bool = False
+    loop_sample_limit: int = 32
 
     def __post_init__(self) -> None:
         if self.framing_profile not in FRAMING_PROFILES:
             raise ConfigError(f"sim.framing_profile must be one of {FRAMING_PROFILES}")
+
+        if self.queue_estimate not in ("raw", "ema"):
+            raise ConfigError("sim.queue_estimate must be 'raw' or 'ema'")
+
+        if self.queue_ema_tau_s <= 0.0:
+            raise ConfigError("sim.queue_ema_tau_s must be positive")
+
+        if self.loop_sample_limit < 0:
+            raise ConfigError("sim.loop_sample_limit must be >= 0")
 
         for name in ("orbit_step_s", "observation_interval_s", "snapshot_interval_s", "hello_interval_s"):
             if getattr(self, name) <= 0.0:
@@ -165,6 +178,7 @@ class ProtocolSet:
     source_file: str = ""
     frozen: bool = False
     smoke_only: bool = False
+    metadata: dict = field(default_factory=dict)
 
     def method(self, method_id: str) -> MethodConfig:
         if method_id not in self.methods:
@@ -349,7 +363,8 @@ def load_protocols(path: str | Path) -> ProtocolSet:
     # A file frozen by the smoke profile of Exp6 is a demonstration, not a calibration.
     metadata = data.get("frozen_metadata") or {}
     return ProtocolSet(flooding=flooding, methods=methods, source_file=str(path), frozen="frozen_metadata" in data,
-                       smoke_only=bool(metadata.get("untuned_smoke", False) or metadata.get("partial", False)))
+                       smoke_only=bool(metadata.get("untuned_smoke", False) or metadata.get("partial", False)),
+                       metadata=dict(metadata))
 
 
 def load_experiment(path: str | Path) -> ExperimentConfig:

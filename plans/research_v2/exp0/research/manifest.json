@@ -1,0 +1,1197 @@
+{
+  "experiment": "exp0",
+  "profile": "research",
+  "stage": "final",
+  "description": "Сверка шести окон с непрерывным оборотом, seed 200–202, после фиксации Exp6.",
+  "created_utc": "2026-12-20T17:11:59+00:00",
+  "dry_run": true,
+  "protocols_file": "/home/boilingstars/Orbi.link/configs/protocols.yaml",
+  "protocols_frozen": false,
+  "untuned": true,
+  "timing": {
+    "warmup_s": 30.0,
+    "drain_s": 5.0,
+    "measure_s": 60.0,
+    "measure_orbits": null,
+    "static_measure_s": null,
+    "static_failure_measure_s": null,
+    "failure_measure_s": null,
+    "phase_windows": 6,
+    "phase_pairs": false,
+    "sizes": [
+      48
+    ],
+    "levels": null
+  },
+  "filters": {
+    "seeds": null,
+    "sizes": null,
+    "methods": null,
+    "scenarios": null
+  },
+  "counts": {
+    "runs": 126,
+    "scenarios": 21,
+    "methods": 2,
+    "seeds": [
+      200,
+      201,
+      202
+    ]
+  },
+  "estimate": {
+    "cpu_hours": 103.40349442650451,
+    "wall_hours_at_jobs": 6.462718401656532,
+    "peak_memory_gb": 0.226569286889519,
+    "model": "extrapolated from COST_* constants; not a measurement of this version",
+    "measured": false
+  },
+  "environment": {
+    "python": "3.14.4",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "machine": "x86_64",
+    "processor": "",
+    "cpu_count": 16,
+    "numpy": "2.5.5",
+    "yaml": "6.0.5",
+    "git_commit": "f51012f52a335f09fd854af19797f419dc32f1e2",
+    "source_hash": "ed27557aca25461a",
+    "started_utc": "2026-12-20T17:11:59+00:00"
+  },
+  "runs": [
+    {
+      "run_id": "U0.3_W0__B3_threshold__s200__9bc46851a4",
+      "phase": "main",
+      "scenario": "U0.3_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W1__B3_threshold__s200__59b65e9121",
+      "phase": "main",
+      "scenario": "U0.3_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W2__B3_threshold__s200__a23b0ee28c",
+      "phase": "main",
+      "scenario": "U0.3_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W3__B3_threshold__s200__51fdc3e924",
+      "phase": "main",
+      "scenario": "U0.3_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W4__B3_threshold__s200__322997d2c5",
+      "phase": "main",
+      "scenario": "U0.3_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W5__B3_threshold__s200__34887e7c4a",
+      "phase": "main",
+      "scenario": "U0.3_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W0__O1__s200__c0e04e5db5",
+      "phase": "main",
+      "scenario": "U0.3_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W1__O1__s200__79702b3d07",
+      "phase": "main",
+      "scenario": "U0.3_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W2__O1__s200__38da4927ae",
+      "phase": "main",
+      "scenario": "U0.3_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W3__O1__s200__3e34727692",
+      "phase": "main",
+      "scenario": "U0.3_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W4__O1__s200__9d04c2b5e6",
+      "phase": "main",
+      "scenario": "U0.3_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W5__O1__s200__6942944ce1",
+      "phase": "main",
+      "scenario": "U0.3_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W0__B3_threshold__s201__433688007b",
+      "phase": "main",
+      "scenario": "U0.3_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W1__B3_threshold__s201__4b86cdf705",
+      "phase": "main",
+      "scenario": "U0.3_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W2__B3_threshold__s201__51925ebc7a",
+      "phase": "main",
+      "scenario": "U0.3_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W3__B3_threshold__s201__b476149eac",
+      "phase": "main",
+      "scenario": "U0.3_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W4__B3_threshold__s201__057cfa2939",
+      "phase": "main",
+      "scenario": "U0.3_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W5__B3_threshold__s201__41b3ed04b1",
+      "phase": "main",
+      "scenario": "U0.3_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W0__O1__s201__df6dc5edbc",
+      "phase": "main",
+      "scenario": "U0.3_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W1__O1__s201__9c1556cbe1",
+      "phase": "main",
+      "scenario": "U0.3_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W2__O1__s201__33ed44bacf",
+      "phase": "main",
+      "scenario": "U0.3_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W3__O1__s201__4ad8a0a1a0",
+      "phase": "main",
+      "scenario": "U0.3_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W4__O1__s201__d9c04bc320",
+      "phase": "main",
+      "scenario": "U0.3_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W5__O1__s201__f2d2290113",
+      "phase": "main",
+      "scenario": "U0.3_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W0__B3_threshold__s202__d1290b4d29",
+      "phase": "main",
+      "scenario": "U0.3_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W1__B3_threshold__s202__8c28f79f3c",
+      "phase": "main",
+      "scenario": "U0.3_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W2__B3_threshold__s202__2e99807db8",
+      "phase": "main",
+      "scenario": "U0.3_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W3__B3_threshold__s202__522041639c",
+      "phase": "main",
+      "scenario": "U0.3_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W4__B3_threshold__s202__205dae7247",
+      "phase": "main",
+      "scenario": "U0.3_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W5__B3_threshold__s202__7f6f9e71b3",
+      "phase": "main",
+      "scenario": "U0.3_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W0__O1__s202__902702a1ba",
+      "phase": "main",
+      "scenario": "U0.3_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W1__O1__s202__81b20bf2f2",
+      "phase": "main",
+      "scenario": "U0.3_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W2__O1__s202__b10eb4ee8d",
+      "phase": "main",
+      "scenario": "U0.3_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W3__O1__s202__a892ff09a3",
+      "phase": "main",
+      "scenario": "U0.3_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W4__O1__s202__c8643825c4",
+      "phase": "main",
+      "scenario": "U0.3_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.3_W5__O1__s202__4dd42e1cd3",
+      "phase": "main",
+      "scenario": "U0.3_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 142.3
+    },
+    {
+      "run_id": "U0.7_W0__B3_threshold__s200__5819ae4740",
+      "phase": "main",
+      "scenario": "U0.7_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W1__B3_threshold__s200__c70773ee42",
+      "phase": "main",
+      "scenario": "U0.7_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W2__B3_threshold__s200__6a5f937a0e",
+      "phase": "main",
+      "scenario": "U0.7_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W3__B3_threshold__s200__389ccb83f9",
+      "phase": "main",
+      "scenario": "U0.7_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W4__B3_threshold__s200__662d334706",
+      "phase": "main",
+      "scenario": "U0.7_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W5__B3_threshold__s200__f14d01c329",
+      "phase": "main",
+      "scenario": "U0.7_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W0__O1__s200__d6df679705",
+      "phase": "main",
+      "scenario": "U0.7_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W1__O1__s200__e788a979f5",
+      "phase": "main",
+      "scenario": "U0.7_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W2__O1__s200__2ba105611f",
+      "phase": "main",
+      "scenario": "U0.7_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W3__O1__s200__bf925868b5",
+      "phase": "main",
+      "scenario": "U0.7_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W4__O1__s200__2c28f350bc",
+      "phase": "main",
+      "scenario": "U0.7_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W5__O1__s200__f1d006e2cf",
+      "phase": "main",
+      "scenario": "U0.7_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W0__B3_threshold__s201__1ea60c8d40",
+      "phase": "main",
+      "scenario": "U0.7_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W1__B3_threshold__s201__514ec2b80d",
+      "phase": "main",
+      "scenario": "U0.7_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W2__B3_threshold__s201__816f5bc164",
+      "phase": "main",
+      "scenario": "U0.7_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W3__B3_threshold__s201__452b78ce34",
+      "phase": "main",
+      "scenario": "U0.7_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W4__B3_threshold__s201__9be742de7b",
+      "phase": "main",
+      "scenario": "U0.7_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W5__B3_threshold__s201__0ffabd1f90",
+      "phase": "main",
+      "scenario": "U0.7_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W0__O1__s201__c2546a59df",
+      "phase": "main",
+      "scenario": "U0.7_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W1__O1__s201__c2ea7b6aeb",
+      "phase": "main",
+      "scenario": "U0.7_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W2__O1__s201__24fedeafab",
+      "phase": "main",
+      "scenario": "U0.7_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W3__O1__s201__6cf51d68e9",
+      "phase": "main",
+      "scenario": "U0.7_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W4__O1__s201__e9c6b948e4",
+      "phase": "main",
+      "scenario": "U0.7_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W5__O1__s201__e78ae82350",
+      "phase": "main",
+      "scenario": "U0.7_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W0__B3_threshold__s202__5b6925a213",
+      "phase": "main",
+      "scenario": "U0.7_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W1__B3_threshold__s202__a9c1e78505",
+      "phase": "main",
+      "scenario": "U0.7_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W2__B3_threshold__s202__151cc93f75",
+      "phase": "main",
+      "scenario": "U0.7_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W3__B3_threshold__s202__00ae7c9f63",
+      "phase": "main",
+      "scenario": "U0.7_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W4__B3_threshold__s202__bf9b46fc31",
+      "phase": "main",
+      "scenario": "U0.7_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W5__B3_threshold__s202__8a679ca54c",
+      "phase": "main",
+      "scenario": "U0.7_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W0__O1__s202__c95b8a2319",
+      "phase": "main",
+      "scenario": "U0.7_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W1__O1__s202__1cfec1940c",
+      "phase": "main",
+      "scenario": "U0.7_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W2__O1__s202__7dda6a5275",
+      "phase": "main",
+      "scenario": "U0.7_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W3__O1__s202__b6ed0f4349",
+      "phase": "main",
+      "scenario": "U0.7_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W4__O1__s202__14b5b97954",
+      "phase": "main",
+      "scenario": "U0.7_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_W5__O1__s202__e5b984e151",
+      "phase": "main",
+      "scenario": "U0.7_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 328.9
+    },
+    {
+      "run_id": "U0.7_RF10_W0__B3_threshold__s200__6e2ae63db2",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W1__B3_threshold__s200__a3a449e1c6",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W2__B3_threshold__s200__6652c3076a",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W3__B3_threshold__s200__07e02bbe2b",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W4__B3_threshold__s200__ac38242e95",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W5__B3_threshold__s200__38201503b3",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W0__O1__s200__408c2a3b9e",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W1__O1__s200__41c2a18083",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W2__O1__s200__0395b06c4e",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W3__O1__s200__efb82af193",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W4__O1__s200__11a205bcab",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W5__O1__s200__b61e371462",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W0__B3_threshold__s201__ae699299c1",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W1__B3_threshold__s201__212419743c",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W2__B3_threshold__s201__bc62d6cbfd",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W3__B3_threshold__s201__9dc28b1c24",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W4__B3_threshold__s201__1d22b3b615",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W5__B3_threshold__s201__ab12e68175",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W0__O1__s201__2459688d00",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W1__O1__s201__475b012135",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W2__O1__s201__c534f63998",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W3__O1__s201__028159fda4",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W4__O1__s201__2c0932f202",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W5__O1__s201__dc1dff819b",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W0__B3_threshold__s202__afbdff9deb",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W0",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W1__B3_threshold__s202__c8d659367a",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W1",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W2__B3_threshold__s202__bdb12d3542",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W2",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W3__B3_threshold__s202__7a33767bbd",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W4__B3_threshold__s202__693af92223",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W4",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W5__B3_threshold__s202__9b72f57b1c",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W5",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W0__O1__s202__0817d6dc1f",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W0",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W1__O1__s202__6570a767bc",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W1",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W2__O1__s202__08b09091ab",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W2",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W3__O1__s202__cc8c05dacd",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W3",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W4__O1__s202__3f5fbc373e",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W4",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.7_RF10_W5__O1__s202__df162580c4",
+      "phase": "main",
+      "scenario": "U0.7_RF10_W5",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 371.7
+    },
+    {
+      "run_id": "U0.3__B3_threshold__s200__5d27356c74",
+      "phase": "orbit",
+      "scenario": "U0.3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 9636.1
+    },
+    {
+      "run_id": "U0.3__O1__s200__32386b6d2e",
+      "phase": "orbit",
+      "scenario": "U0.3",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 9636.1
+    },
+    {
+      "run_id": "U0.3__B3_threshold__s201__78917d1308",
+      "phase": "orbit",
+      "scenario": "U0.3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 9636.1
+    },
+    {
+      "run_id": "U0.3__O1__s201__057ccc8ee0",
+      "phase": "orbit",
+      "scenario": "U0.3",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 9636.1
+    },
+    {
+      "run_id": "U0.3__B3_threshold__s202__cd1b1cbc49",
+      "phase": "orbit",
+      "scenario": "U0.3",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 9636.1
+    },
+    {
+      "run_id": "U0.3__O1__s202__e0bef415bc",
+      "phase": "orbit",
+      "scenario": "U0.3",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 9636.1
+    },
+    {
+      "run_id": "U0.7__B3_threshold__s200__06ee038e32",
+      "phase": "orbit",
+      "scenario": "U0.7",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 22232.2
+    },
+    {
+      "run_id": "U0.7__O1__s200__d955a96de3",
+      "phase": "orbit",
+      "scenario": "U0.7",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 22232.2
+    },
+    {
+      "run_id": "U0.7__B3_threshold__s201__91afb9fc66",
+      "phase": "orbit",
+      "scenario": "U0.7",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 22232.2
+    },
+    {
+      "run_id": "U0.7__O1__s201__2552d16c7f",
+      "phase": "orbit",
+      "scenario": "U0.7",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 22232.2
+    },
+    {
+      "run_id": "U0.7__B3_threshold__s202__c966c69d88",
+      "phase": "orbit",
+      "scenario": "U0.7",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 22232.2
+    },
+    {
+      "run_id": "U0.7__O1__s202__c39dbcf3cc",
+      "phase": "orbit",
+      "scenario": "U0.7",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 22232.2
+    },
+    {
+      "run_id": "U0.7_RF10__B3_threshold__s200__d1a9375e7c",
+      "phase": "orbit",
+      "scenario": "U0.7_RF10",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 200,
+      "est_cpu_s": 25116.3
+    },
+    {
+      "run_id": "U0.7_RF10__O1__s200__64b7d9e3b5",
+      "phase": "orbit",
+      "scenario": "U0.7_RF10",
+      "n": 48,
+      "method": "O1",
+      "seed": 200,
+      "est_cpu_s": 25116.3
+    },
+    {
+      "run_id": "U0.7_RF10__B3_threshold__s201__582837eecf",
+      "phase": "orbit",
+      "scenario": "U0.7_RF10",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 201,
+      "est_cpu_s": 25116.3
+    },
+    {
+      "run_id": "U0.7_RF10__O1__s201__72d93e513a",
+      "phase": "orbit",
+      "scenario": "U0.7_RF10",
+      "n": 48,
+      "method": "O1",
+      "seed": 201,
+      "est_cpu_s": 25116.3
+    },
+    {
+      "run_id": "U0.7_RF10__B3_threshold__s202__43b5ed21ea",
+      "phase": "orbit",
+      "scenario": "U0.7_RF10",
+      "n": 48,
+      "method": "B3_threshold",
+      "seed": 202,
+      "est_cpu_s": 25116.3
+    },
+    {
+      "run_id": "U0.7_RF10__O1__s202__ed82ccdea7",
+      "phase": "orbit",
+      "scenario": "U0.7_RF10",
+      "n": 48,
+      "method": "O1",
+      "seed": 202,
+      "est_cpu_s": 25116.3
+    }
+  ]
+}

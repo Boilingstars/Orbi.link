@@ -27,6 +27,7 @@ class NodeView:
         self.buffer_bits = sim.buffer_bits
         self.packet_bits = sim.packet_bits_ref
         self.processing_s = sim.processing_s
+        self.orbi_coalesce = bool(sim.cfg.orbi_coalesce)
         self.timers: dict = {}
 
     def now(self) -> float:

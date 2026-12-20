@@ -122,7 +122,8 @@ N=48 — схема 6×8 с фазировкой F=1 и выключением �
 ```bash
 py -3 -m orbilink validate --profile full                       # диагностика группировок, все N
 py -3 -m orbilink experiment --name exp0 --profile smoke --dry-run
-py -3 -m orbilink queue --profile research
+py -3 -m orbilink queue --profile research --out results/research_v2
+py -3 -m orbilink pilot --jobs 16 --out results/pilot_v2
 py -3 -m orbilink experiment --name exp1 --profile smoke         # скрининг S1–S8, seed 0
 py -3 -m orbilink experiment --name exp1 --profile smoke --scenario S3 --method O1
 py -3 -m orbilink experiment --name exp1 --profile full --jobs 4 --resume
@@ -200,6 +201,19 @@ results/
 O3 адаптирует порог и период каждого исходящего ISL. Опорный вес `w_ref` — медиана прогнозных весов активных ISL при 96 КА на чистом RF в фазе 0, `model_version` 1.
 
 Очередь `research`: validate → Exp1 → Exp6 → Exp0 → Exp3 → Exp2 → Exp4. Максимум 512 КА. Exp7 в эту очередь не входит.
+
+Перед новой research-серией один раз выполняется пилот модели на seed 90–91:
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+python -m pip install -e ".[dev]"
+python -m pytest -q
+python -u -m orbilink pilot --jobs 16 --out results/pilot_v2
+python -m orbilink queue --profile research --jobs 16 --out plans/research_v2 --pilot-choice results/pilot_v2/choice.yaml
+python -u -m orbilink queue --profile research --run --jobs 16 --out results/research_v2 --pilot-choice results/pilot_v2/choice.yaml
+```
+
+Пилот записывает правило выбора до прогонов, затем `choice.yaml` с режимом очереди, объединением Orbi.link и нагрузкой high. Очередь читает этот файл через `--pilot-choice` и переносит выбор в конфиги. Старые каталоги `results/exp*` не перезаписываются. Продолжение той же новой серии: та же команда с `--resume` после проверки хеша. Логи: `results/research_v2/progress.jsonl` и `results/research_v2/<exp>/<profile>/logs/`. Безопасная остановка: SIGINT/SIGTERM родительскому процессу очереди, затем дождаться записи активных `status.json`. На Linux кампанию удобно держать в `tmux`.
 
 ## Ограничения
 

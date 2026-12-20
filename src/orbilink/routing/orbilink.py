@@ -183,9 +183,31 @@ class OrbiLinkProtocol(RoutingProtocol):
             self.threshold.on_timer(self)
         elif isinstance(key, tuple) and key and key[0] == TIMER_WEIGHT:
             # T is measured from the announcement, not from the observation grid.
-            self.on_local_observation([key[1]], "period")
+            if getattr(self.view, "orbi_coalesce", False):
+                self._on_weight_deadline(key[1])
+            else:
+                self.on_local_observation([key[1]], "period")
         else:
             super().on_timer(key)
+
+    def _on_weight_deadline(self, fired: int) -> None:
+        now = self.view.now()
+        due = []
+        for e, st in self._own.items():
+            if st.t_weight <= -math.inf:
+                continue
+
+            if now + 1e-12 >= st.t_weight + self._period_s(e):
+                due.append(e)
+
+        if fired not in due:
+            due.append(fired)
+
+        # Drop stale copies of the timers that are already due; no extra wait window.
+        for e in due:
+            self.view.cancel_timer((TIMER_WEIGHT, e))
+
+        self.on_local_observation(list(self.view.own_edges), "period")
 
     def info_times(self, e: int) -> tuple[float | None, float | None]:
         rec = self._valid_record(e)

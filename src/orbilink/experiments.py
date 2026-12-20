@@ -27,6 +27,8 @@ import csv
 import itertools
 import json
 import math
+import os
+import threading
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -85,7 +87,8 @@ MIN_SEPARATION_M = 1.0
 def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | None = None, protocols_path: str | None = None,
                  seeds=None, sizes=None, methods=None, scenarios=None, resume: bool = False, dry_run: bool = False,
                  jobs: int = 1) -> dict:
-    campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs)
+    campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
+                        dry_run=dry_run)
     if dry_run:
         return campaign.dry_run()
 
@@ -388,25 +391,24 @@ def summarize_results(root: Path) -> list[str]:
 
 
 class Campaign:
-    def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs) -> None:
+    def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
+                 dry_run: bool = False) -> None:
         self.name = name
         self.profile = profile
         self.out_root = out_root
         self.resume = resume
         self.jobs = max(1, int(jobs or 1))
+        self.is_dry_run = dry_run
         self.configs = Path(configs) if configs else config_dir()
         self.exp = load_experiment(self.configs / "experiments" / f"{name}.yaml")
         if profile not in self.exp.profiles:
             raise ConfigError(f"{name}: no profile {profile!r}")
 
-        # Frozen protocols are mandatory for full post-calibration series.
+        # Frozen protocols are mandatory for post-calibration series, except dry-run and smoke.
         default_protocols = self.configs / "protocols.yaml"
         self.ctx = Context(self.configs, Path(protocols_path) if protocols_path else default_protocols)
-        if self.exp.requires_frozen and profile == "full" and not self.ctx.protocols.frozen:
-            raise ConfigError(f"{name} --profile full needs --protocols <frozen_protocols.yaml> written by exp6")
-
-        if self.exp.requires_frozen and profile == "full" and self.ctx.protocols.smoke_only:
-            raise ConfigError(f"{name} --profile full needs a frozen file from exp6 --profile full, not from smoke")
+        if self.exp.requires_frozen and profile != "smoke" and not self.is_dry_run:
+            _require_usable_frozen(self.ctx.protocols, name, profile, source_hash())
 
         self.untuned = self.exp.requires_frozen and (not self.ctx.protocols.frozen or self.ctx.protocols.smoke_only)
         self._check_seed_ranges()
@@ -538,26 +540,35 @@ class Campaign:
             todo.append((spec, run_id))
 
         # Sequential in-process, or independent worker processes.
-        if self.jobs == 1 or len(todo) <= 1:
-            for spec, run_id in todo:
-                _write_progress(self.out_root, {"event": "start", "experiment": self.name, "run_id": run_id,
-                                                "method": spec.method.method_id, "n": spec.scenario.n, "seed": spec.seed})
-                result = _execute_run(self.ctx, spec, run_id, self.dir, self.out_root)
-                _write_progress(self.out_root, {"event": result["status"], "experiment": self.name, "run_id": run_id})
-                results.append(result)
-        else:
-            paths = self.ctx.paths()
-            with ProcessPoolExecutor(max_workers=self.jobs) as pool:
-                pending = {}
+        heartbeat = _Heartbeat(self.out_root, self.name, len(todo), self.jobs)
+        heartbeat.start()
+        try:
+            if self.jobs == 1 or len(todo) <= 1:
                 for spec, run_id in todo:
-                    _write_progress(self.out_root, {"event": "start", "experiment": self.name, "run_id": run_id,
-                                                    "method": spec.method.method_id, "n": spec.scenario.n, "seed": spec.seed})
-                    pending[pool.submit(_worker, paths, spec, run_id, str(self.dir), str(self.out_root))] = run_id
-
-                for fut in as_completed(pending):
-                    result = fut.result()
-                    _write_progress(self.out_root, {"event": result["status"], "experiment": self.name, "run_id": result["run_id"]})
+                    _write_progress(self.out_root, {"event": "queued", "experiment": self.name, "run_id": run_id,
+                                                    "method": spec.method.method_id, "n": spec.scenario.n, "seed": spec.seed,
+                                                    "phase": spec.phase})
+                    result = _execute_run(self.ctx, spec, run_id, self.dir, self.out_root)
+                    heartbeat.done += 1
+                    _write_progress(self.out_root, {"event": result["status"], "experiment": self.name, "run_id": run_id})
                     results.append(result)
+            else:
+                paths = self.ctx.paths()
+                with ProcessPoolExecutor(max_workers=self.jobs) as pool:
+                    pending = {}
+                    for spec, run_id in todo:
+                        _write_progress(self.out_root, {"event": "queued", "experiment": self.name, "run_id": run_id,
+                                                        "method": spec.method.method_id, "n": spec.scenario.n, "seed": spec.seed,
+                                                        "phase": spec.phase})
+                        pending[pool.submit(_worker, paths, spec, run_id, str(self.dir), str(self.out_root))] = run_id
+
+                    for fut in as_completed(pending):
+                        result = fut.result()
+                        heartbeat.done += 1
+                        _write_progress(self.out_root, {"event": result["status"], "experiment": self.name, "run_id": result["run_id"]})
+                        results.append(result)
+        finally:
+            heartbeat.stop()
 
         return results
 
@@ -749,27 +760,30 @@ class HyperparameterSearch:
 
         # Round 1 compares default and current B3/O1. Round 2 compares frozen B3, O1, O2 and O3.
         diag_timing = replace(self.c.timing, warmup_s=30.0, measure_s=120.0, drain_s=5.0, phase_pairs=False)
-        for n, level, rho in ((48, "moderate", 0.3), (96, "high", 0.7)):
-            scenario = ScenarioConfig(id=f"DIAG1_{level}_N{n}", n=n, rho=rho)
+        for scenario in self._diagnostic_scenarios():
             for seed in diagnostic_seeds:
-                for method_id in ("B3_threshold", "O1"):
-                    method = self.c.ctx.protocols.method(method_id)
-                    specs.append(RunSpec(self.c.name, self.c.profile, scenario, method, seed, diag_timing, "diagnostic"))
-                    specs.append(RunSpec(self.c.name, self.c.profile, scenario, replace(method, method_id=f"{method_id}#tuned1"), seed, diag_timing, "diagnostic"))
-
-        for n, level, rho in ((48, "moderate", 0.3), (96, "high", 0.7)):
-            scenario = ScenarioConfig(id=f"DIAG2_{level}_N{n}", n=n, rho=rho)
-            for seed in diagnostic_seeds:
-                for method_id in ("B3_threshold", "O1", "O2", "O3"):
-                    method = self.c.ctx.protocols.method(method_id)
-                    specs.append(RunSpec(self.c.name, self.c.profile, scenario, replace(method, method_id=f"{method_id}#frozen"), seed, diag_timing, "diagnostic"))
+                if scenario.id.startswith("DIAG1_"):
+                    for method_id in ("B3_threshold", "O1"):
+                        method = self.c.ctx.protocols.method(method_id)
+                        specs.append(RunSpec(self.c.name, self.c.profile, scenario, method, seed, diag_timing, "diagnostic"))
+                        specs.append(RunSpec(self.c.name, self.c.profile, scenario, replace(method, method_id=f"{method_id}#tuned1"), seed, diag_timing, "diagnostic"))
+                else:
+                    for method_id in ("B3_threshold", "O1", "O2", "O3"):
+                        method = self.c.ctx.protocols.method(method_id)
+                        specs.append(RunSpec(self.c.name, self.c.profile, scenario, replace(method, method_id=f"{method_id}#frozen"), seed, diag_timing, "diagnostic"))
 
         self.c.filters["sizes"] = old_sizes
         return specs
 
     def _run_research(self) -> dict:
         c = self.c
-        self.started = time.perf_counter()
+        state_path = self.c.dir / "search_state.json"
+        elapsed_before = 0.0
+        if self.c.resume and state_path.exists():
+            elapsed_before = float(read_json(state_path).get("elapsed_s") or 0.0)
+
+        self.started = time.perf_counter() - elapsed_before
+        write_json(state_path, {"elapsed_s": elapsed_before, "source_hash": self.c.source})
         winners: dict[str, dict] = {}
         kept: dict[str, list] = {}
         candidates: list[dict] = []
@@ -811,9 +825,16 @@ class HyperparameterSearch:
                 previous = [row for row in candidates if row["family"] == fam["id"]]
                 scored = previous
 
-            scored.sort(key=lambda row: (not row["feasible"], row["objective_mean"] if row["objective_mean"] is not None else 1e99))
-            kept[fam["id"]] = scored[:2]
+            scored.sort(key=self._rank_key)
+            kept[fam["id"]] = [row for row in scored if row["complete"]][:2]
             winners[fam["id"]] = self._select(scored)
+            if winners[fam["id"]]["selection_status"] == "NO_FEASIBLE_CONFIG":
+                self._stop_infeasible(fam["id"], scored, results)
+                info = summarize_series(c.dir)
+                finished = c._finish(results, info)
+                finished["failed"] = max(int(finished["failed"]), 1)
+                return finished
+
             self._check_deadline(results)
 
         # Refine O1, B3 and B5 before O2 inherits the finished O1 point.
@@ -829,9 +850,15 @@ class HyperparameterSearch:
             results.extend(fam_results)
             executed.extend(fam_specs)
             candidates.extend(scored)
-            scored.sort(key=lambda row: (row["objective_mean"] is None, row["objective_mean"] if row["objective_mean"] is not None else 1e99))
-            kept[fam["id"]] = scored[:2]
+            scored.sort(key=self._rank_key)
+            kept[fam["id"]] = [row for row in scored if row["complete"]][:2]
             winners[fam["id"]] = self._select(scored)
+            if winners[fam["id"]]["selection_status"] == "NO_FEASIBLE_CONFIG":
+                self._stop_infeasible(fam["id"], scored, results)
+                info = summarize_series(c.dir)
+                finished = c._finish(results, info)
+                finished["failed"] = max(int(finished["failed"]), 1)
+                return finished
 
         refine_results, refine_specs = self._refine_families([fam for fam in self.families if fam.get("after")], kept, winners)
         results.extend(refine_results)
@@ -881,13 +908,26 @@ class HyperparameterSearch:
         stop = budget if limit is None else min(budget, skip + limit)
         self._seen = getattr(self, "_seen", {})
         seen = self._seen.setdefault(fam["id"], set())
+        cached = self._load_asks(fam["id"]) if self.c.resume else []
 
         # Full 300 s runs, two candidates at a time, so six scenario jobs can share the pool.
         pending: list[MethodConfig] = []
         for index in range(start, stop):
-            method = preset[index] if fam["id"] not in ("O1", "O2") else self._ask_candidate(fam, seen)
+            if index < len(cached):
+                method = cached[index]
+            else:
+                method = preset[index] if fam["id"] not in ("O1", "O2") else self._ask_candidate(fam, seen)
+
             if method is None:
                 break
+
+            self._store_ask(fam["id"], method)
+            if fam["id"] in ("O1", "O2"):
+                study = self._studies[fam["id"]]
+                number = int(method.method_id.split("#")[1])
+                if number < len(study.trials):
+                    self._trials = getattr(self, "_trials", {})
+                    self._trials[method.method_id] = study.trials[number]
 
             methods.append(method)
             pending.append(method)
@@ -909,6 +949,7 @@ class HyperparameterSearch:
 
                 self._tell_search(fam, item, scored)
                 self._log_search(fam, item, scored, "full")
+                write_json(self.c.dir / "search_state.json", {"elapsed_s": time.perf_counter() - self.started, "source_hash": self.c.source})
 
             pending = []
 
@@ -932,7 +973,7 @@ class HyperparameterSearch:
                 results.extend(c.execute(specs))
                 rows = _load_rows(c.dir, [s.run_id(c.ctx, c.source) for s in specs])
                 scored = self._score(fam, methods, rows)
-                scored.sort(key=lambda row: (not row["feasible"], row["worst_violation"] if row["worst_violation"] is not None else 1e99))
+                scored.sort(key=self._rank_key)
                 winners[fam["id"]] = self._select(scored)
         finally:
             c.filters["sizes"] = old_sizes
@@ -1043,15 +1084,19 @@ class HyperparameterSearch:
 
         budget = int((self.search.get("budget") or {}).get(fam["id"], fam.get("budget", 16)))
         sampler = optuna.samplers.TPESampler(seed=7, n_startup_trials=4)
-        study = optuna.create_study(direction="minimize", sampler=sampler)
-        if fam["id"] == "O1":
+        storage = f"sqlite:///{(self.c.dir / f'optuna_{fam['id']}.db').as_posix()}"
+        study = optuna.create_study(direction="minimize", sampler=sampler, storage=storage, study_name=fam["id"], load_if_exists=True)
+        if fam["id"] == "O1" and not study.trials:
             study.enqueue_trial({"theta_s": 0.001, "period_s": 5.0})
             study.enqueue_trial({"theta_s": 0.0, "period_s": 5.0})
+            study.enqueue_trial({"theta_s": 0.01, "period_s": 30.0})
+            study.enqueue_trial({"theta_s": 0.003, "period_s": 10.0})
         else:
-            study.enqueue_trial({"alpha": 0.0, "beta": 0.0, "gamma": 0.0})
-            study.enqueue_trial({"alpha": 1.0, "beta": 0.0, "gamma": 0.0})
-            study.enqueue_trial({"alpha": 0.0, "beta": 1.0, "gamma": 0.0})
-            study.enqueue_trial({"alpha": 0.0, "beta": 0.0, "gamma": 1.0})
+            if not study.trials:
+                study.enqueue_trial({"alpha": 0.0, "beta": 0.0, "gamma": 0.0})
+                study.enqueue_trial({"alpha": 1.0, "beta": 0.0, "gamma": 0.0})
+                study.enqueue_trial({"alpha": 0.0, "beta": 1.0, "gamma": 0.0})
+                study.enqueue_trial({"alpha": 0.0, "beta": 0.0, "gamma": 1.0})
 
         self._studies = getattr(self, "_studies", {})
         self._studies[fam["id"]] = study
@@ -1086,7 +1131,7 @@ class HyperparameterSearch:
                 key = (round(alpha, 9), round(beta, 9), round(gamma, 9))
 
             if key in seen:
-                study.tell(trial, 10.0)
+                study.tell(trial, state=__import__("optuna").trial.TrialState.FAIL)
                 continue
 
             seen.add(key)
@@ -1103,14 +1148,18 @@ class HyperparameterSearch:
         if study is None or trial is None:
             return
 
-        value = self._rank_score(scored)
-        constraints = []
-        for item in scored["per_scenario"].values():
-            violation = item["violation"]
-            constraints.append(0.0 if violation is None else violation - self.delta)
+        if trial.state.name != "RUNNING":
+            return
 
-        trial.set_constraint("cells", max(constraints) if constraints else 0.0)
-        study.tell(trial, value if scored["objective_mean"] is None else float(scored["objective_mean"]))
+        if not scored.get("complete") or scored.get("objective_mean") is None or scored.get("worst_violation") is None:
+            study.tell(trial, state=__import__("optuna").trial.TrialState.FAIL)
+            return
+
+        if hasattr(trial, "set_constraint"):
+            trial.set_constraint("cells", float(scored["worst_violation"]) - self.delta)
+            study.tell(trial, float(scored["objective_mean"]))
+        else:
+            study.tell(trial.number, float(scored["objective_mean"]), skip_if_finished=True)
 
     def _rank_score(self, scored: dict) -> float:
         objective = scored["objective_mean"]
@@ -1205,18 +1254,22 @@ class HyperparameterSearch:
     def _write_early_pairs(self, round_id: int, specs: list[RunSpec]) -> None:
         rows = _load_rows(self.c.dir, [s.run_id(self.c.ctx, self.c.source) for s in specs])
         out = []
-        for n in (48, 96):
-            for seed in (110, 111, 112):
-                pair = [r for r in rows if r.get("n") == n and r.get("seed") == seed]
+        keys = sorted({(r.get("scenario"), r.get("n"), r.get("seed")) for r in rows})
+        for scenario, n, seed in keys:
+                pair = [r for r in rows if r.get("scenario") == scenario and r.get("seed") == seed]
                 tuned_b3 = next((r for r in pair if r.get("method") in (f"B3_threshold#tuned{round_id}", "B3_threshold#frozen")), None)
                 tuned_o1 = next((r for r in pair if r.get("method") in (f"O1#tuned{round_id}", "O1#frozen")), None)
                 if tuned_b3 and tuned_o1:
                     r_b3 = tuned_b3.get("control_traffic_bps") or 0.0
                     r_o1 = tuned_o1.get("control_traffic_bps") or 0.0
                     save = None if not r_b3 else 100.0 * (1.0 - r_o1 / r_b3)
-                    out.append({"round": round_id, "n": n, "seed": seed, "pair": "tuned", "saving_pct": save,
+                    out.append({"round": round_id, "scenario": scenario, "n": n, "seed": seed, "pair": "tuned", "saving_pct": save,
                                 "pdr_b3": tuned_b3.get("pdr"), "pdr_o1": tuned_o1.get("pdr"),
-                                "stretch_b3": tuned_b3.get("stretch_violation_eps0.1"), "stretch_o1": tuned_o1.get("stretch_violation_eps0.1")})
+                                "pdr_diff_pp": None if tuned_b3.get("pdr") is None or tuned_o1.get("pdr") is None else 100.0 * (tuned_o1["pdr"] - tuned_b3["pdr"]),
+                                "delay_p95_b3": tuned_b3.get("delay_p95_ms"), "delay_p95_o1": tuned_o1.get("delay_p95_ms"),
+                                "stretch_b3": tuned_b3.get("stretch_violation_eps0.1"), "stretch_o1": tuned_o1.get("stretch_violation_eps0.1"),
+                                "loop_b3": tuned_b3.get("lost_loop"), "loop_o1": tuned_o1.get("lost_loop"),
+                                "updates_b3": tuned_b3.get("updates_initiated_per_s"), "updates_o1": tuned_o1.get("updates_initiated_per_s")})
 
                 base_b3 = next((r for r in pair if r.get("method") == "B3_threshold"), None)
                 base_o1 = next((r for r in pair if r.get("method") == "O1"), None)
@@ -1224,8 +1277,13 @@ class HyperparameterSearch:
                     r_b3 = base_b3.get("control_traffic_bps") or 0.0
                     r_o1 = base_o1.get("control_traffic_bps") or 0.0
                     save = None if not r_b3 else 100.0 * (1.0 - r_o1 / r_b3)
-                    out.append({"round": round_id, "n": n, "seed": seed, "pair": "baseline", "saving_pct": save,
-                                "pdr_b3": base_b3.get("pdr"), "pdr_o1": base_o1.get("pdr")})
+                    out.append({"round": round_id, "scenario": scenario, "n": n, "seed": seed, "pair": "baseline", "saving_pct": save,
+                                "pdr_b3": base_b3.get("pdr"), "pdr_o1": base_o1.get("pdr"),
+                                "pdr_diff_pp": None if base_b3.get("pdr") is None or base_o1.get("pdr") is None else 100.0 * (base_o1["pdr"] - base_b3["pdr"]),
+                                "delay_p95_b3": base_b3.get("delay_p95_ms"), "delay_p95_o1": base_o1.get("delay_p95_ms"),
+                                "stretch_b3": base_b3.get("stretch_violation_eps0.1"), "stretch_o1": base_o1.get("stretch_violation_eps0.1"),
+                                "loop_b3": base_b3.get("lost_loop"), "loop_o1": base_o1.get("lost_loop"),
+                                "updates_b3": base_b3.get("updates_initiated_per_s"), "updates_o1": base_o1.get("updates_initiated_per_s")})
 
                 for method_id in ("O2#frozen", "O3#frozen"):
                     extra = next((r for r in pair if r.get("method") == method_id), None)
@@ -1249,6 +1307,62 @@ class HyperparameterSearch:
             lines.append("Early deadline window: 12 h reached, hard stop at 16 h.")
 
         (self.c.dir / "selection_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _load_asks(self, family: str) -> list[MethodConfig]:
+        path = self.c.dir / f"asks_{family}.json"
+        if not path.exists():
+            return []
+
+        rows = read_json(path)
+        return [MethodConfig(row["method_id"], row["protocol"], row["status"], row["params"], row.get("description", ""), False) for row in rows]
+
+    def _store_ask(self, family: str, method: MethodConfig) -> None:
+        path = self.c.dir / f"asks_{family}.json"
+        rows = read_json(path) if path.exists() else []
+        if any(row["method_id"] == method.method_id for row in rows):
+            return
+
+        rows.append({"method_id": method.method_id, "protocol": method.protocol, "status": method.status,
+                     "params": method.params, "description": method.description})
+        write_json(path, rows)
+
+    def _logged_count(self, family: str) -> int:
+        path = self.c.dir / "search_log.jsonl"
+        if not path.exists():
+            return 0
+
+        return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line and json.loads(line).get("family") == family)
+
+    def _diagnostic_scenarios(self) -> list[ScenarioConfig]:
+        by_level = {}
+        for scenario in self.c.exp.scenarios("research"):
+            if scenario.n in (48, 96) and scenario.level in ("moderate", "high"):
+                by_level[(scenario.level, scenario.n)] = scenario
+
+        out = []
+        moderate = by_level[("moderate", 48)]
+        high = by_level[("high", 96)]
+        out.append(replace(moderate, id="DIAG1_moderate_N48"))
+        out.append(replace(high, id="DIAG1_high_N96"))
+        out.append(replace(high, id="DIAG1_HIST_high_N96", rho=0.7, burst_multiplier=2.0, background_interference_ratio=1.0))
+        out.append(replace(moderate, id="DIAG2_moderate_N48"))
+        out.append(replace(high, id="DIAG2_high_N96"))
+        out.append(replace(high, id="DIAG2_HIST_high_N96", rho=0.7, burst_multiplier=2.0, background_interference_ratio=1.0))
+        return out
+
+    def _stop_infeasible(self, family: str, scored: list[dict], results: list) -> None:
+        lines = [f"# Exp6 — {family}: NO_FEASIBLE_CONFIG", "",
+                 "После полного поискового бюджета нет допустимых точек. Минимально нарушающая точка показана только для диагностики.", ""]
+        ranked = sorted([row for row in scored if row.get("complete")], key=self._rank_key)
+        if ranked:
+            best = ranked[0]
+            lines.append(f"Минимальное нарушение: {best['candidate']} worst={best['worst_violation']} objective={best['objective_mean']}")
+            for scenario, item in best["per_scenario"].items():
+                lines.append(f"- {scenario}: violation={item['violation']} objective={item['objective']} pdr={item['pdr']}")
+
+        (self.c.dir / "selection_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        write_json(self.c.dir / "no_feasible.json", {"family": family, "status": "NO_FEASIBLE_CONFIG"})
+        self._write_early_report(f"{family} NO_FEASIBLE_CONFIG", results)
 
     def _ood_scenarios(self) -> list[ScenarioConfig]:
         return [
@@ -1325,9 +1439,12 @@ class HyperparameterSearch:
         path = self.c.dir / "search_log.jsonl"
         row = {"family": fam["id"], "candidate": method.method_id, "stage": stage,
                "objective": scored.get("objective_mean"), "violation": scored.get("worst_violation"),
+               "complete": scored.get("complete"), "feasible": scored.get("feasible"),
                "elapsed_s": time.perf_counter() - self.started}
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row) + "\n")
+        previous = path.read_text(encoding="utf-8") if path.exists() else ""
+        tmp = path.with_suffix(".jsonl.tmp")
+        tmp.write_text(previous + json.dumps(row) + "\n", encoding="utf-8")
+        tmp.replace(path)
 
     def _candidates(self, fam: dict, winners: dict) -> list[MethodConfig]:
         base = self.c.ctx.protocols.method(fam["base"])
@@ -1353,6 +1470,12 @@ class HyperparameterSearch:
             if extra not in points:
                 points.append(dict(extra))
 
+        replace_point = fam.get("replace_point")
+        if replace_point:
+            index = int(replace_point.get("index", -1))
+            if points:
+                points[index] = {k: v for k, v in replace_point.items() if k != "index"}
+
         methods = []
         for k, point in enumerate(points):
             p = copy.deepcopy(params)
@@ -1372,40 +1495,46 @@ class HyperparameterSearch:
             for scenario in sorted({r["scenario"] for r in mine}):
                 sc_rows = [r for r in mine if r["scenario"] == scenario]
                 ok = [r for r in sc_rows if r.get("status") == "ok"]
+                combined = _combine_seed_cells(ok, self.constraint, self.objective)
                 per_scenario[scenario] = {
-                    "complete": len(ok) == len(sc_rows) and len(ok) > 0,
-                    "violation": _mean_of(ok, self.constraint),
-                    "objective": _mean_of(ok, self.objective),
+                    "complete": len(ok) == len(sc_rows) and len(ok) > 0 and combined["violation"] is not None and combined["objective"] is not None,
+                    "violation": combined["violation"],
+                    "objective": combined["objective"],
                     **{metric: _mean_of(ok, metric) for metric in self.report_constraints},
-                    "pdr": _mean_of(ok, "pdr"),
+                    "pdr": combined["pdr"],
                     "delay_mean_ms": _mean_of(ok, "delay_mean_ms"),
                     "goodput_bps": _mean_of(ok, "goodput_bps"),
                 }
 
+            complete = bool(per_scenario) and all(v["complete"] for v in per_scenario.values())
             violations = [v["violation"] for v in per_scenario.values()]
-            feasible = bool(per_scenario) and all(v["complete"] and v["violation"] is not None and v["violation"] <= self.delta for v in per_scenario.values())
+            feasible = complete and all(v["violation"] is not None and v["violation"] <= self.delta for v in per_scenario.values())
             objectives = [v["objective"] for v in per_scenario.values() if v["objective"] is not None]
             out.append({
                 "family": fam["id"],
                 "candidate": method.method_id,
                 "method": method,
                 "varied": method.description,
+                "complete": complete,
                 "feasible": feasible,
-                "objective_mean": float(np.mean(objectives)) if objectives else None,
-                "worst_violation": max((v for v in violations if v is not None), default=None),
+                "objective_mean": float(np.mean(objectives)) if objectives and complete else None,
+                "worst_violation": max((v for v in violations if v is not None), default=None) if complete else None,
                 "per_scenario": per_scenario,
             })
 
         return out
 
-    def _select(self, candidates: list[dict]) -> dict:
-        feasible = [c for c in candidates if c["feasible"] and c["objective_mean"] is not None]
-        if feasible:
-            best = min(feasible, key=lambda c: c["objective_mean"])
-            return {**best, "selection_status": "FEASIBLE"}
+    def _rank_key(self, row: dict) -> tuple:
+        return rank_candidate(row, self.delta)
 
-        scored = [c for c in candidates if c["worst_violation"] is not None]
-        best = min(scored, key=lambda c: c["worst_violation"]) if scored else candidates[0]
+    def _select(self, candidates: list[dict]) -> dict:
+        ranked = sorted(candidates, key=self._rank_key)
+        feasible = [c for c in ranked if c.get("feasible") and c.get("objective_mean") is not None]
+        if feasible:
+            return {**feasible[0], "selection_status": "FEASIBLE"}
+
+        scored = [c for c in ranked if c.get("complete") and c.get("worst_violation") is not None]
+        best = scored[0] if scored else ranked[0]
         return {**best, "selection_status": "NO_FEASIBLE_CONFIG"}
 
     def _write_outputs(self, candidates: list[dict], winners: dict, validation_rows: list[dict], calibration_ids: list[str]) -> None:
@@ -1652,6 +1781,52 @@ def _write_progress(out_root: Path, row: dict) -> None:
     print(f"{row['utc']} {row.get('event')} {row.get('experiment', '')} {row.get('run_id', '')}", flush=True)
 
 
+class _Heartbeat:
+    def __init__(self, out_root: Path, experiment: str, planned: int, jobs: int) -> None:
+        self.out_root = Path(out_root)
+        self.experiment = experiment
+        self.planned = planned
+        self.jobs = jobs
+        self.done = 0
+        self._stop = threading.Event()
+        self._thread = None
+        self._started = time.perf_counter()
+
+    def start(self) -> None:
+        if self.planned <= 0:
+            return
+
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+
+    def _loop(self) -> None:
+        while not self._stop.wait(60.0):
+            elapsed = time.perf_counter() - self._started
+            remaining = max(self.planned - self.done, 0)
+            eta = (elapsed / self.done * remaining) if self.done else None
+            rss = None
+            try:
+                rss = int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+            except (OSError, IndexError, ValueError):
+                rss = None
+
+            _write_progress(self.out_root, {
+                "event": "heartbeat",
+                "experiment": self.experiment,
+                "done": self.done,
+                "planned": self.planned,
+                "jobs": self.jobs,
+                "elapsed_s": elapsed,
+                "eta_s": eta,
+                "rss_bytes": rss,
+            })
+
+
 def read_csv(path: Path) -> list[dict]:
     with open(path, newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
@@ -1684,6 +1859,9 @@ def _execute_run(ctx: Context, spec: RunSpec, run_id: str, series_dir: Path, out
     log_path = series_dir / "logs" / f"{run_id}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
+    _write_progress(out_root, {"event": "start", "experiment": spec.experiment, "run_id": run_id,
+                               "method": spec.method.method_id, "n": spec.scenario.n, "seed": spec.seed,
+                               "phase": spec.phase, "params": spec.method.params})
     with open(log_path, "w", encoding="utf-8") as log:
         log.write(f"{datetime.now(timezone.utc).isoformat(timespec='seconds')} start {run_id}\n")
 
@@ -1705,7 +1883,8 @@ def _execute_run(ctx: Context, spec: RunSpec, run_id: str, series_dir: Path, out
         tape = out["tape"]
         tape.save(out_root / "tapes")
         inf_metrics = [k for k, v in row.items() if isinstance(v, float) and math.isinf(v)]
-        write_json(run_dir / "metrics.json", {"row": row, "inf_metrics": inf_metrics, "na_reasons": out["na_reasons"], "tape": tape.summary()})
+        write_json(run_dir / "metrics.json", {"row": row, "inf_metrics": inf_metrics, "na_reasons": out["na_reasons"],
+                                              "tape": tape.summary(), "loop_samples": list(out["observer"].loop_samples)})
         write_csv(run_dir / "control.csv", out["control_rows"])
         write_csv(run_dir / "events.csv", out["event_rows"])
         write_csv(run_dir / "timeseries.csv", out["timeseries_rows"])
@@ -2038,6 +2217,106 @@ def _write_validation_report(path: Path, summaries: list[dict], failures: list[s
     lines += [f"- {w}" for w in warnings] or ["- нет."]
     lines += ["", "Подробные ряды — topology_timeseries.csv, сводка — constellations.csv.", ""]
     path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def rank_candidate(row: dict, delta: float) -> tuple:
+    if not row.get("complete") or row.get("objective_mean") is None or row.get("worst_violation") is None:
+        return (2, 1e99, 1e99, str(row.get("candidate", "")))
+
+    if row.get("feasible"):
+        return (0, float(row["objective_mean"]), 0.0, str(row.get("candidate", "")))
+
+    excess = float(row["worst_violation"]) - float(delta)
+    return (1, excess, float(row["objective_mean"]), str(row.get("candidate", "")))
+
+
+def _combine_seed_cells(rows: list[dict], constraint: str, objective: str) -> dict:
+    by_seed: dict = {}
+    for row in rows:
+        by_seed.setdefault(row.get("seed"), []).append(row)
+
+    violations = []
+    objectives = []
+    pdrs = []
+    for seed_rows in by_seed.values():
+        samples = 0.0
+        viol_mass = 0.0
+        obj_mass = 0.0
+        obj_weight = 0.0
+        delivered = 0.0
+        generated = 0.0
+        missing = False
+        for row in seed_rows:
+            sample_n = row.get("stretch_samples")
+            viol = row.get(constraint)
+            obj = row.get(objective)
+            measure = row.get("measure_s") or 1.0
+            if sample_n is None or viol is None or obj is None:
+                missing = True
+                break
+
+            samples += float(sample_n)
+            viol_mass += float(viol) * float(sample_n)
+            obj_mass += float(obj) * float(measure)
+            obj_weight += float(measure)
+            delivered += float(row.get("delivered") or 0.0)
+            generated += float(row.get("generated") or 0.0)
+
+        if missing or samples <= 0.0 or obj_weight <= 0.0:
+            return {"violation": None, "objective": None, "pdr": None}
+
+        violations.append(viol_mass / samples)
+        objectives.append(obj_mass / obj_weight)
+        pdrs.append(delivered / generated if generated else None)
+
+    if not violations:
+        return {"violation": None, "objective": None, "pdr": None}
+
+    pdr_vals = [v for v in pdrs if v is not None]
+    return {
+        "violation": float(np.mean(violations)),
+        "objective": float(np.mean(objectives)),
+        "pdr": float(np.mean(pdr_vals)) if pdr_vals else None,
+    }
+
+
+def frozen_ready(path: Path, profile: str) -> tuple[bool, str]:
+    path = Path(path)
+    if not path.exists():
+        return False, "frozen file is missing"
+
+    loaded = load_protocols(path)
+    if (path.parent / "no_feasible.json").exists():
+        return False, "NO_FEASIBLE_CONFIG"
+
+    try:
+        if profile != "smoke":
+            _require_usable_frozen(loaded, "exp6", profile, source_hash())
+    except ConfigError as exc:
+        return False, str(exc)
+
+    return True, "ok"
+
+
+def _require_usable_frozen(protocols: ProtocolSet, name: str, profile: str, current_hash: str) -> None:
+    if not protocols.frozen:
+        raise ConfigError(f"{name} --profile {profile} needs --protocols <frozen_protocols.yaml> written by exp6")
+
+    if protocols.smoke_only:
+        raise ConfigError(f"{name} --profile {profile} needs a complete frozen file, not a smoke-only or partial one")
+
+    meta = protocols.metadata or {}
+    frozen_hash = meta.get("source_hash")
+    if frozen_hash and frozen_hash != current_hash:
+        raise ConfigError(f"{name}: frozen source_hash {frozen_hash} does not match current {current_hash}")
+
+    selection = meta.get("selection") or {}
+    bad = [fam for fam, item in selection.items() if (item or {}).get("status") != "FEASIBLE"]
+    if bad:
+        raise ConfigError(f"{name}: frozen file has no feasible winner for {bad}")
+
+    if meta.get("no_feasible"):
+        raise ConfigError(f"{name}: Exp6 ended with NO_FEASIBLE_CONFIG")
 
 
 def _mean_of(rows: list[dict], key: str) -> float | None:

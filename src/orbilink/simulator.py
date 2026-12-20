@@ -82,6 +82,9 @@ class Simulator:
         self.local_up = [False] * num_edges
         self.measured_w: list = [None] * num_edges
         self.measured_c = [0.0] * num_edges
+        self.queue_hat = [0.0] * num_edges
+        self.queue_hat_t: list = [None] * num_edges
+        self.queue_hat_interval = [-1] * num_edges
         self.detect_token = [0] * num_edges
         self.edge_epoch = [0] * num_edges
         self.true_w: list = [None] * num_edges
@@ -284,6 +287,7 @@ class Simulator:
 
             self.local_up[e] = False
             self.measured_w[e] = None
+            self._reset_queue_hat(e)
 
         self._apply_changes(self.truth.set_node_failure(node, True))
 
@@ -328,6 +332,7 @@ class Simulator:
             return
 
         self.local_up[e] = up
+        self._reset_queue_hat(e)
         self._measure(e)
 
         # On a detected loss the node reroutes the payload waiting for that ISL.
@@ -436,15 +441,21 @@ class Simulator:
             return
 
         # A revisit is a loop event; too many visits to one node drop the packet.
+        # Path and hops grow only on arrival, so a local requeue is not a new hop.
         visits = pkt.path.count(node)
+        hops_before = pkt.hops
         if visits > 1:
             self.observer.count("loop_revisits", 1, self.t)
 
-        if visits > self.cfg.max_visits_per_node:
+        dropped_loop = visits > self.cfg.max_visits_per_node
+        e = None if dropped_loop else self.protocols[node].next_hop(pkt.dst)
+        if visits > 1:
+            self.observer.on_loop_revisit(self, pkt, node, e, visits, dropped_loop, hops_before)
+
+        if dropped_loop:
             self._drop(pkt, "loop")
             return
 
-        e = self.protocols[node].next_hop(pkt.dst)
         if e is None:
             self._drop(pkt, "no_route")
             return
@@ -592,9 +603,39 @@ class Simulator:
 
         self.observer.on_lost(pkt, reason, self.t)
 
+    def _reset_queue_hat(self, e: int) -> None:
+        self.queue_hat[e] = 0.0
+        self.queue_hat_t[e] = None
+        self.queue_hat_interval[e] = -1
+
+    def _routing_queue_bits(self, e: int, backlog: float) -> float:
+        if self.cfg.queue_estimate != "ema":
+            return backlog
+
+        interval = self.forecast.interval_id(e)
+        if self.queue_hat_interval[e] != interval:
+            self._reset_queue_hat(e)
+            self.queue_hat_interval[e] = interval
+
+        prev_t = self.queue_hat_t[e]
+        if prev_t is None:
+            hat = backlog
+        elif self.t == prev_t:
+            hat = self.queue_hat[e]
+        else:
+            dt = self.t - prev_t
+            alpha = 1.0 - math.exp(-dt / self.cfg.queue_ema_tau_s)
+            hat = (1.0 - alpha) * self.queue_hat[e] + alpha * backlog
+
+        self.queue_hat[e] = hat
+        self.queue_hat_t[e] = self.t
+        self.queue_hat_interval[e] = interval
+        return hat
+
     def _measure(self, e: int) -> None:
         if not self.local_up[e]:
             self.measured_w[e] = None
+            self._reset_queue_hat(e)
             return
 
         # An undetected dead ISL keeps its last measurement: the owner cannot know.
@@ -603,7 +644,8 @@ class Simulator:
 
         capacity = self.truth.capacity[e]
         backlog = self.tx[e].backlog_bits(self.t)
-        w = link_weight(self.truth.distance[e], capacity, self.packet_bits_ref, backlog, self.processing_s)
+        routed = self._routing_queue_bits(e, backlog)
+        w = link_weight(self.truth.distance[e], capacity, self.packet_bits_ref, routed, self.processing_s)
         self.measured_c[e] = capacity
         self.measured_w[e] = None if math.isnan(w) else w
 

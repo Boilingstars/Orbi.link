@@ -2,6 +2,7 @@
 # Screening runs are excluded from statistics. Diagnostic seeds never enter selection.
 screening: [0, 0]
 pilot: [10, 12]
+model_pilot: [90, 91]
 calibration: [100, 104]
 diagnostic: [110, 112]
 validation: [150, 154]

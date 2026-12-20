@@ -24,3 +24,5 @@
 {"family": "B3_threshold", "candidate": "B3_threshold#007", "stage": "full", "objective": 199740.77351851854, "violation": 0.559375, "elapsed_s": 18830.414481024}
 {"family": "B5", "candidate": "B5#000", "stage": "full", "objective": 341598.6902777778, "violation": 0.555859375, "elapsed_s": 20189.346732167}
 {"family": "B5", "candidate": "B5#001", "stage": "full", "objective": 284430.68694444443, "violation": 0.5598958333333334, "elapsed_s": 20189.346871521}
+{"family": "B5", "candidate": "B5#002", "stage": "full", "objective": 268625.15425925923, "violation": 0.5544270833333333, "elapsed_s": 21573.058844062998}
+{"family": "B5", "candidate": "B5#003", "stage": "full", "objective": 317044.0375925926, "violation": 0.55234375, "elapsed_s": 21573.058996116}

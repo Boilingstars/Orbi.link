@@ -1,0 +1,212 @@
+flooding:
+  ack_timeout_s: 0.2
+  max_retries: 3
+  default_hop_limit: 64
+  dedup_window: 64
+methods:
+  B1:
+    protocol: min_hop
+    status: baseline
+    description: Minimum-Hop SPF on LSA-learned availability (shared with B3, no weights)
+    params:
+      refresh_s: 30.0
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+  B2:
+    protocol: distance_spf
+    status: baseline
+    description: Distance-SPF, LSA availability and catalog length d~/c
+    params:
+      refresh_s: 30.0
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+  B3_threshold:
+    protocol: link_state
+    status: baseline
+    description: OSPF-like Link-State, event threshold on absolute weights plus refresh
+    params:
+      refresh_s: 30.0
+      weight_threshold_s: 0.002
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+    tuned: true
+  B3_periodic:
+    protocol: link_state
+    status: baseline
+    description: OSPF-like Link-State, periodic absolute weights, availability events
+    params:
+      refresh_s: 30.0
+      periodic_s: 5.0
+      weight_threshold_s: null
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+  B4:
+    protocol: predictive_spf
+    status: baseline
+    description: Predictive SPF, shared forecast, own links measured, no flooding
+    params: {}
+  B5:
+    protocol: predictive_ls
+    status: baseline
+    description: Predictive Link-State, flooded unplanned availability and absolute
+      weights
+    params:
+      weight_threshold_s: 0.002
+      weight_period_s: 5.0
+      weight_validity_s: 15.0
+      avail_refresh_s: 30.0
+    tuned: true
+  B6:
+    protocol: lofi
+    status: baseline
+    description: LoFi-like, weight changes within a hop limit, unplanned loss global
+    params:
+      weight_threshold_s: 0.005
+      weight_hop_limit: 2
+      weight_validity_s: 15.0
+      avail_refresh_s: 30.0
+  B7:
+    protocol: oracle
+    status: oracle
+    description: Oracle, true snapshot of its own run, no synchronization cost
+    params: {}
+  B8:
+    protocol: satnet_ospf_like
+    status: baseline
+    description: SatNet-OSPF-like, forecast planned switches, fast unplanned detection
+    params:
+      detect_down_delay_s: 0.05
+      hello_interval_s: 0.2
+      avail_refresh_s: 30.0
+  O1:
+    protocol: orbilink
+    status: proposed
+    description: Orbi.link, fixed threshold
+    params:
+      period_s: 10.0
+      expiry_factor: 3.0
+      threshold:
+        kind: fixed
+        theta_s: 0.003
+    tuned: true
+  O2:
+    protocol: orbilink
+    status: proposed
+    description: Orbi.link, adaptive threshold
+    params:
+      period_s: 10.0
+      expiry_factor: 3.0
+      threshold:
+        kind: adaptive
+        theta0_s: 0.003
+        alpha: 0.0
+        beta: 0.0
+        gamma: 0.0
+        theta_min_s: 0.0
+        theta_max_s: 0.03
+        feature_interval_s: 1.0
+        ema_tau_s: 5.0
+    tuned: true
+  O3:
+    protocol: orbilink
+    status: proposed
+    description: Orbi.link, adaptive threshold and period
+    params:
+      period_s: 5.0
+      expiry_factor: 3.0
+      threshold:
+        kind: dual
+        theta0_s: 0.001
+        alpha: 1.0
+        beta: 1.0
+        gamma: 1.0
+        theta_min_s: 0.0
+        theta_max_s: 0.03
+        feature_interval_s: 1.0
+        ema_tau_s: 5.0
+        period0_s: 5.0
+        w_ref_s: 0.013374362527278517
+        period_min_s: 0.5
+  O1_untuned:
+    protocol: orbilink
+    status: untuned_reference
+    description: Orbi.link, fixed threshold
+    params:
+      period_s: 5.0
+      expiry_factor: 3.0
+      threshold:
+        kind: fixed
+        theta_s: 0.001
+    tuned: false
+  B3_threshold_untuned:
+    protocol: link_state
+    status: untuned_reference
+    description: OSPF-like Link-State, event threshold on absolute weights plus refresh
+    params:
+      refresh_s: 30.0
+      weight_threshold_s: 0.002
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+    tuned: false
+  B5_untuned:
+    protocol: predictive_ls
+    status: untuned_reference
+    description: Predictive Link-State, flooded unplanned availability and absolute
+      weights
+    params:
+      weight_threshold_s: 0.002
+      weight_period_s: 5.0
+      weight_validity_s: 15.0
+      avail_refresh_s: 30.0
+    tuned: false
+  O2_untuned:
+    protocol: orbilink
+    status: untuned_reference
+    description: Orbi.link, adaptive threshold
+    params:
+      period_s: 5.0
+      expiry_factor: 3.0
+      threshold:
+        kind: adaptive
+        theta0_s: 0.001
+        alpha: 1.0
+        beta: 1.0
+        gamma: 1.0
+        theta_min_s: 0.0
+        theta_max_s: 0.03
+        feature_interval_s: 1.0
+        ema_tau_s: 5.0
+    tuned: false
+frozen_metadata:
+  source_hash: 997062d72fe94ecf
+  created_utc: '2026-12-20T16:55:50+00:00'
+  profile: smoke
+  calibration_set_hash: 07526184105839fd
+  calibration_seeds:
+  - 100
+  validation_seeds:
+  - 150
+  objective: control_traffic_bps_per_node
+  constraint: mean over seeds of stretch_violation_eps0.1 <= 0.05 in every calibration
+    scenario
+  selection:
+    O1:
+      candidate: O1#003
+      status: FEASIBLE
+      varied: threshold.theta_s=0.003, period_s=10.0
+    B3_threshold:
+      candidate: B3_threshold#001
+      status: FEASIBLE
+      varied: weight_threshold_s=0.002, refresh_s=30.0
+    B5:
+      candidate: B5#001
+      status: FEASIBLE
+      varied: weight_threshold_s=0.002, weight_period_s=5.0
+    O2:
+      candidate: O2#000
+      status: FEASIBLE
+      varied: threshold.alpha=0.0, threshold.beta=0.0, threshold.gamma=0.0
+  untuned_smoke: true
+  calibration_complete: true
+  partial: false
+  partial_reason: ''

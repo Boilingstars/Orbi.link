@@ -18,8 +18,8 @@ def test_research_plan_counts_match_the_nominal_budget(tmp_path: Path):
     assert phases["refine"] == 144
     assert phases["validation"] == 360
     assert phases["ood"] == 200
-    assert phases["diagnostic"] == 48
-    assert len(specs) == 899
+    assert phases["diagnostic"] == 72
+    assert len(specs) == 923
     refine = [spec for spec in specs if spec.phase == "refine"]
     assert {spec.timing.measure_s for spec in refine} == {240.0}
     validation = [spec for spec in specs if spec.phase == "validation"]

@@ -194,6 +194,15 @@ def build_tape(scenario: ScenarioConfig, seed: int, *, n: int, num_links: int, p
     isl = _merge(np.vstack([isl, _scheduled(scenario.scheduled_isl_failures, failures_rng, num_links, active_links_at, "isl", window)]))
     sat = _merge(np.vstack([sat, _scheduled(scenario.scheduled_sat_failures, failures_rng, n, None, "sat", window)]))
 
+    # If a failure scenario produced no ISL event inside the measurement window, use the backup.
+    if scenario.isl_failure_rate_per_orbit > 0.0 and not scenario.scheduled_isl_failures:
+        measure_end = gen_end_s
+        overlaps = any(start < measure_end and end > warmup_s for start, end, _link in isl)
+        if not overlaps:
+            duration = min(scenario.isl_failure_duration_frac * period_s, max(1.0, 0.3 * (measure_end - warmup_s)))
+            backup = ({"start_frac": 0.3, "duration_s": duration, "pick": "active"},)
+            isl = _merge(np.vstack([isl, _scheduled(backup, failures_rng, num_links, active_links_at, "isl", window)]))
+
     # Interference episodes on directed edges; ratios add when they overlap.
     interference_rng = rng_stream(seed, STREAM_INTERFERENCE)
     episodes = _poisson_intervals(interference_rng, 2 * num_links, scenario.interference_rate_per_orbit / period_s,

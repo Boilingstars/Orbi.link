@@ -1,0 +1,209 @@
+name: exp6
+stage: calibration
+description: Подбор B3, B5, O1 и O2, ранняя парная проверка, фиксация и независимая
+  проверка.
+requires_frozen: false
+methods:
+- O1
+- O2
+- B3_threshold
+- B5
+seeds:
+  smoke:
+  - 100
+  smoke_validation:
+  - 150
+  research:
+  - 100
+  research_refine:
+  - 101
+  - 102
+  research_diagnostic:
+  - 110
+  - 111
+  - 112
+  research_validation:
+  - 150
+  - 151
+  - 152
+  - 153
+  - 154
+  full:
+  - 100
+  - 101
+  - 102
+  - 103
+  - 104
+  full_validation:
+  - 150
+  - 151
+  - 152
+  - 153
+  - 154
+profiles:
+  smoke:
+    warmup_s: 2.0
+    measure_s: 5.0
+    drain_s: 1.0
+    sizes:
+    - 48
+    levels:
+    - moderate
+    - failures
+  research:
+    warmup_s: 30.0
+    measure_s: 300.0
+    drain_s: 5.0
+    sizes:
+    - 48
+    - 96
+    - 256
+  full:
+    warmup_s: 60.0
+    measure_orbits: 1.0
+    drain_s: 5.0
+scenario_defaults:
+  radio: rf
+  burst_period_s: 10.0
+  burst_multiplier: 1.0
+  background_interference_ratio: 0.1
+  isl_failure_duration_frac: 0.01
+series:
+- id: calibration
+  sizes:
+  - 48
+  - 96
+  - 256
+  levels:
+  - id: moderate
+    rho: 0.2
+    burst_multiplier: 1.0
+    background_interference_ratio: 0.1
+  - id: high
+    rho: 0.3
+    burst_multiplier: 1.0
+    background_interference_ratio: 1.0
+  - id: failures
+    rho: 0.2
+    burst_multiplier: 1.0
+    background_interference_ratio: 0.1
+    isl_failure_rate_per_orbit: 1.0
+search:
+  objective: control_traffic_bps_per_node
+  constraint_metric: stretch_violation_eps0.1
+  delta: 0.05
+  budget:
+    O1: 16
+    O2: 16
+    B3_threshold: 8
+    B5: 9
+  families:
+  - id: O1
+    base: O1
+    grid:
+      threshold.theta_s:
+      - 0.0001
+      - 0.0003
+      - 0.001
+      - 0.003
+      - 0.01
+      - 0.03
+      period_s:
+      - 0.5
+      - 1.0
+      - 2.0
+      - 5.0
+      - 10.0
+      - 30.0
+      - 60.0
+    smoke_grid:
+      threshold.theta_s:
+      - 0.0003
+      - 0.003
+      period_s:
+      - 2.0
+      - 10.0
+  - id: B3_threshold
+    base: B3_threshold
+    grid:
+      weight_threshold_s:
+      - 0.0003
+      - 0.001
+      - 0.003
+      - 0.01
+      refresh_s:
+      - 10.0
+      - 30.0
+    replace_point:
+      index: -1
+      weight_threshold_s: 0.002
+      refresh_s: 30.0
+    smoke_grid:
+      weight_threshold_s:
+      - 0.001
+      - 0.01
+  - id: B5
+    base: B5
+    grid:
+      weight_threshold_s:
+      - 0.001
+      - 0.003
+      - 0.01
+      weight_period_s:
+      - 2.0
+      - 5.0
+      - 10.0
+    replace_point:
+      index: -1
+      weight_threshold_s: 0.002
+      weight_period_s: 5.0
+    smoke_grid:
+      weight_threshold_s:
+      - 0.001
+      - 0.01
+  - id: O2
+    base: O2
+    after: O1
+    inherit:
+      threshold.theta0_s: threshold.theta_s
+      period_s: period_s
+    grid:
+      threshold.alpha:
+      - 0.0
+      - 0.5
+      - 1.0
+      - 2.0
+      threshold.beta:
+      - 0.0
+      - 0.5
+      - 1.0
+      - 2.0
+      threshold.gamma:
+      - 0.0
+      - 0.5
+      - 1.0
+      - 2.0
+    budget: 16
+    include:
+    - threshold.alpha: 0.0
+      threshold.beta: 0.0
+      threshold.gamma: 0.0
+    - threshold.alpha: 1.0
+      threshold.beta: 0.0
+      threshold.gamma: 0.0
+    - threshold.alpha: 0.0
+      threshold.beta: 1.0
+      threshold.gamma: 0.0
+    - threshold.alpha: 0.0
+      threshold.beta: 0.0
+      threshold.gamma: 1.0
+    smoke_grid:
+      threshold.alpha:
+      - 0.0
+      - 1.0
+      threshold.beta:
+      - 0.0
+      - 1.0
+      threshold.gamma:
+      - 0.0
+      - 1.0

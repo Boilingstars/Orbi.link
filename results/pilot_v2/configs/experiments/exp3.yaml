@@ -1,0 +1,57 @@
+# Exp3 — pure payload-load study: only the offered load changes (rho from the approved
+# Exp7 grid), separately for uniform, hotspot and bursty traffic. Dynamic topology, no
+# unplanned failures, nominal radio channel (nominal_capped), unchanged buffers.
+name: exp3
+stage: final
+description: Влияние полезной нагрузки, N=48 и 96, номинальный канал, без внеплановых отказов.
+requires_frozen: true
+methods: [B3_threshold, B4, B5, O1, O2]
+seeds:
+  smoke: [200]
+  research: [200, 201, 202]
+  full: [200, 201, 202, 203, 204]
+profiles:
+  smoke: {warmup_s: 2.0, measure_s: 5.0, drain_s: 1.0, sizes: [48], levels: [U0.3, U1.1, H0.7, BU0.7]}
+  research: {warmup_s: 30.0, measure_s: 60.0, drain_s: 5.0, sizes: [48, 96], levels: [U0.3, U0.7, U1.1, H0.3, H0.7, H1.1, BU0.3, BU0.7, BU1.1, RF0, RF1, RF3, RF10], phase_pairs: true}
+  full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
+scenario_defaults:
+  radio: nominal
+  burst_period_s: 10.0
+series:
+  - id: uniform
+    sizes: [48, 96]
+    levels:
+      - {id: U0.1, rho: 0.1}
+      - {id: U0.3, rho: 0.3}
+      - {id: U0.5, rho: 0.5}
+      - {id: U0.7, rho: 0.7}
+      - {id: U0.9, rho: 0.9}
+      - {id: U1.1, rho: 1.1}
+  - id: hotspot
+    sizes: [48, 96]
+    base: {traffic_profile: hotspot, hotspot_fraction: 0.5, hotspot_count: 4}
+    levels:
+      - {id: H0.1, rho: 0.1}
+      - {id: H0.3, rho: 0.3}
+      - {id: H0.5, rho: 0.5}
+      - {id: H0.7, rho: 0.7}
+      - {id: H0.9, rho: 0.9}
+      - {id: H1.1, rho: 1.1}
+  - id: bursty
+    sizes: [48, 96]
+    base: {burst_multiplier: 3.0}
+    levels:
+      - {id: BU0.1, rho: 0.1}
+      - {id: BU0.3, rho: 0.3}
+      - {id: BU0.5, rho: 0.5}
+      - {id: BU0.7, rho: 0.7}
+      - {id: BU0.9, rho: 0.9}
+      - {id: BU1.1, rho: 1.1}
+  - id: rf_interference
+    sizes: [48, 96]
+    base: {radio: rf, rho: 0.7, burst_multiplier: 1.0}
+    levels:
+      - {id: RF0, background_interference_ratio: 0.0}
+      - {id: RF1, background_interference_ratio: 1.0}
+      - {id: RF3, background_interference_ratio: 3.0}
+      - {id: RF10, background_interference_ratio: 10.0}

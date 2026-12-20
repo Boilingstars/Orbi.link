@@ -372,3 +372,15 @@
 {"utc": "2026-12-20T16:01:03+00:00", "event": "ok", "experiment": "exp6", "run_id": "moderate_N96__B5-002__s100__721e965951"}
 {"utc": "2026-12-20T16:01:49+00:00", "event": "ok", "experiment": "exp6", "run_id": "failures_N96__B5-003__s100__eeea9e25c9"}
 {"utc": "2026-12-20T16:01:50+00:00", "event": "ok", "experiment": "exp6", "run_id": "moderate_N96__B5-003__s100__992672e6a4"}
+{"utc": "2026-12-20T16:15:00+00:00", "event": "ok", "experiment": "exp6", "run_id": "high_N96__B5-002__s100__5385656166"}
+{"utc": "2026-12-20T16:16:25+00:00", "event": "ok", "experiment": "exp6", "run_id": "high_N96__B5-003__s100__c45d392781"}
+{"utc": "2026-12-20T16:16:26+00:00", "event": "start", "experiment": "exp6", "run_id": "moderate_N96__B5-004__s100__1151251798", "method": "B5#004", "n": 96, "seed": 100}
+{"utc": "2026-12-20T16:16:26+00:00", "event": "start", "experiment": "exp6", "run_id": "high_N96__B5-004__s100__0822b19f7b", "method": "B5#004", "n": 96, "seed": 100}
+{"utc": "2026-12-20T16:16:26+00:00", "event": "start", "experiment": "exp6", "run_id": "failures_N96__B5-004__s100__efa8c77753", "method": "B5#004", "n": 96, "seed": 100}
+{"utc": "2026-12-20T16:16:26+00:00", "event": "start", "experiment": "exp6", "run_id": "moderate_N96__B5-005__s100__c5db5c0697", "method": "B5#005", "n": 96, "seed": 100}
+{"utc": "2026-12-20T16:16:26+00:00", "event": "start", "experiment": "exp6", "run_id": "high_N96__B5-005__s100__fbcd3b50b5", "method": "B5#005", "n": 96, "seed": 100}
+{"utc": "2026-12-20T16:16:26+00:00", "event": "start", "experiment": "exp6", "run_id": "failures_N96__B5-005__s100__c519ad0478", "method": "B5#005", "n": 96, "seed": 100}
+{"utc": "2026-12-20T16:22:20+00:00", "event": "ok", "experiment": "exp6", "run_id": "moderate_N96__B5-005__s100__c5db5c0697"}
+{"utc": "2026-12-20T16:22:34+00:00", "event": "ok", "experiment": "exp6", "run_id": "failures_N96__B5-005__s100__c519ad0478"}
+{"utc": "2026-12-20T16:23:10+00:00", "event": "ok", "experiment": "exp6", "run_id": "failures_N96__B5-004__s100__efa8c77753"}
+{"utc": "2026-12-20T16:23:12+00:00", "event": "ok", "experiment": "exp6", "run_id": "moderate_N96__B5-004__s100__1151251798"}

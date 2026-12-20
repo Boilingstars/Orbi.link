@@ -1,25 +1,28 @@
-# Discrete-event simulator settings shared by every method. Units: s, bytes, hops.
-orbit_step_s: 1.0              # Delta t_orb: geometry, forecast and true topology step
-observation_interval_s: 0.5    # Delta t_obs: local measurement of own outgoing ISLs
-spf_min_interval_s: 0.5        # lazy SPF at most this often per node (forced on a local link loss)
-payload_bytes: 1400            # user payload per data packet; headers come from wire_format
-buffer_bytes: 1000000          # per directed ISL transmit buffer (drop-tail)
+orbit_step_s: 1.0
+observation_interval_s: 0.5
+spf_min_interval_s: 0.5
+payload_bytes: 1400
+buffer_bytes: 1000000
 ttl_hops: 64
-max_packet_age_s: 2.0          # terminal lifetime limit of a payload packet
-max_visits_per_node: 2         # a third visit to the same node is a loop drop
-detect_down_delay_s: 0.3       # HELLO dead interval / terminal alarm for unplanned loss
-detect_up_delay_s: 0.3         # acquisition before an unplanned recovery is usable
-detect_geometry_delay_s: 0.0   # terminal executes planned (geometry/schedule) switches itself
-hello_interval_s: 1.0          # HELLO on every active outgoing ISL, counted as control traffic
+max_packet_age_s: 2.0
+max_visits_per_node: 2
+detect_down_delay_s: 0.3
+detect_up_delay_s: 0.3
+detect_geometry_delay_s: 0.0
+hello_interval_s: 1.0
 hello_enabled: true
-control_priority: false        # FIFO for data and control alike (main mode)
-framing_profile: abstract      # abstract | rfc_like, never mixed in one table
-snapshot_interval_s: 5.0       # stretch / accuracy / AoI observer snapshots
-stretch_sources: 8             # sampled sources per snapshot (all nodes when N <= 16)
-stretch_destinations: 16       # sampled destinations per source (all when N <= 16)
-accuracy_nodes: 16             # nodes sampled for topology accuracy and AoI
+control_priority: false
+framing_profile: abstract
+snapshot_interval_s: 5.0
+stretch_sources: 8
+stretch_destinations: 16
+accuracy_nodes: 16
 timeseries_interval_s: 5.0
-model_version: 1               # catalog / forecast model version carried in control headers
-reservoir_size: 200000         # bounded samples for quantiles (exact below this count)
-convergence_nodes: 128         # sampled observer nodes per tracked unplanned change (all when N <= 128)
-convergence_max_active: 64     # at most this many unplanned changes tracked at once
+model_version: 1
+reservoir_size: 200000
+convergence_nodes: 128
+convergence_max_active: 64
+queue_estimate: raw
+queue_ema_tau_s: 1.0
+orbi_coalesce: false
+loop_sample_limit: 32
