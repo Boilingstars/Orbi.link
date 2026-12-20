@@ -82,7 +82,7 @@ series:
   - id: high
     rho: 0.3
     burst_multiplier: 1.0
-    background_interference_ratio: 1.0
+    background_interference_ratio: 0.1
   - id: failures
     rho: 0.2
     burst_multiplier: 1.0

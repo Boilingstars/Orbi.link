@@ -399,6 +399,9 @@ def _freeze_configs(configs: Path, out_root: Path, choice: dict) -> None:
             if level.get("id") == "high":
                 level["rho"] = float(choice["high_rho"])
 
+            if level.get("id") in ("moderate", "high", "failures"):
+                level["background_interference_ratio"] = 0.1
+
     (overlay / "experiments" / "exp6.yaml").write_text(yaml.safe_dump(exp6, sort_keys=False, allow_unicode=True), encoding="utf-8")
     # Keep the repository configs aligned with the frozen pilot choice.
     repo_sim = yaml.safe_load((configs / "sim.yaml").read_text(encoding="utf-8"))
@@ -410,5 +413,8 @@ def _freeze_configs(configs: Path, out_root: Path, choice: dict) -> None:
         for level in series["levels"]:
             if level.get("id") == "high":
                 level["rho"] = float(choice["high_rho"])
+
+            if level.get("id") in ("moderate", "high", "failures"):
+                level["background_interference_ratio"] = 0.1
 
     (configs / "experiments" / "exp6.yaml").write_text(yaml.safe_dump(repo_exp6, sort_keys=False, allow_unicode=True), encoding="utf-8")

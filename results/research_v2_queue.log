@@ -220,3 +220,44 @@ validation research: PASS for N=[16, 48, 96, 256, 512] -> results/research_v2/va
 
 2026-12-20T17:15:42+00:00 start exp1 S8__B6__s0__eddc21cfff
 2026-12-20T17:15:42+00:00 ok exp1 S5__B8__s0__3ea7fc9e38
+2026-12-20T17:15:57+00:00 start exp1 S8__B8__s0__39367c7e81
+2026-12-20T17:15:57+00:00 ok exp1 S5__B3_threshold__s0__75d4b0fd97
+2026-12-20T17:16:00+00:00 start exp1 S8__O1__s0__ac8b6c3311
+2026-12-20T17:16:00+00:00 ok exp1 S7__B8__s0__0b5aa8dbbe
+2026-12-20T17:16:01+00:00 start exp1 S8__O2__s0__87066b9a00
+2026-12-20T17:16:01+00:00 ok exp1 S7__B6__s0__226bb32b39
+2026-12-20T17:16:08+00:00 ok exp1 S5__B3_periodic__s0__8a66756f4b
+2026-12-20T17:16:17+00:00 heartbeat exp1 
+2026-12-20T17:16:32+00:00 ok exp1 S7__O1__s0__a644c6e591
+2026-12-20T17:16:45+00:00 ok exp1 S7__O2__s0__770e4e4b51
+2026-12-20T17:16:59+00:00 ok exp1 S5__B5__s0__714154b52b
+2026-12-20T17:17:17+00:00 heartbeat exp1 
+2026-12-20T17:18:17+00:00 heartbeat exp1 
+2026-12-20T17:18:22+00:00 ok exp1 S5__O2__s0__ff9ae90a28
+2026-12-20T17:18:36+00:00 ok exp1 S8__B8__s0__39367c7e81
+2026-12-20T17:18:48+00:00 ok exp1 S8__B1__s0__2e4eeb1acc
+2026-12-20T17:18:52+00:00 ok exp1 S5__O1__s0__43f28f0eb4
+2026-12-20T17:18:56+00:00 ok exp1 S8__B3_threshold__s0__a29f591dbf
+2026-12-20T17:18:58+00:00 ok exp1 S8__B3_periodic__s0__76c461fdbc
+2026-12-20T17:18:59+00:00 ok exp1 S8__B4__s0__3801bbaec5
+2026-12-20T17:19:01+00:00 ok exp1 S8__B2__s0__c921009d07
+2026-12-20T17:19:03+00:00 ok exp1 S8__B6__s0__eddc21cfff
+2026-12-20T17:19:17+00:00 heartbeat exp1 
+2026-12-20T17:20:17+00:00 heartbeat exp1 
+2026-12-20T17:20:19+00:00 ok exp1 S8__B5__s0__88b334899c
+2026-12-20T17:21:06+00:00 ok exp1 S8__O1__s0__ac8b6c3311
+2026-12-20T17:21:17+00:00 heartbeat exp1 
+2026-12-20T17:21:44+00:00 ok exp1 S8__O2__s0__87066b9a00
+exp1 research: 80/80 ok, 0 failed, 0 resumed -> results/research_v2/exp1/research
+2026-12-20T17:21:45+00:00 queued exp6 moderate_N96__B3_threshold-000__s100__55accc7df3
+2026-12-20T17:21:45+00:00 queued exp6 high_N96__B3_threshold-000__s100__8caa4a0e48
+2026-12-20T17:21:45+00:00 queued exp6 failures_N96__B3_threshold-000__s100__e3a30832b3
+2026-12-20T17:21:45+00:00 queued exp6 moderate_N96__B3_threshold-001__s100__f16b43c83d
+2026-12-20T17:21:45+00:00 queued exp6 high_N96__B3_threshold-001__s100__68d0f82bdc
+2026-12-20T17:21:45+00:00 queued exp6 failures_N96__B3_threshold-001__s100__296fc45cc7
+2026-12-20T17:21:45+00:00 start exp6 moderate_N96__B3_threshold-000__s100__55accc7df3
+2026-12-20T17:21:45+00:00 start exp6 moderate_N96__B3_threshold-001__s100__f16b43c83d
+2026-12-20T17:21:45+00:00 start exp6 high_N96__B3_threshold-001__s100__68d0f82bdc
+2026-12-20T17:21:45+00:00 start exp6 high_N96__B3_threshold-000__s100__8caa4a0e48
+2026-12-20T17:21:45+00:00 start exp6 failures_N96__B3_threshold-001__s100__296fc45cc7
+2026-12-20T17:21:45+00:00 start exp6 failures_N96__B3_threshold-000__s100__e3a30832b3

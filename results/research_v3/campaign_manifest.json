@@ -1,0 +1,25 @@
+{
+  "experiments": {
+    "validation": {
+      "research": {
+        "status": "PASS",
+        "sizes": [
+          16,
+          48,
+          96,
+          256,
+          512
+        ],
+        "updated_utc": "2026-12-20T17:30:41+00:00"
+      }
+    },
+    "exp1": {
+      "research": {
+        "planned": 80,
+        "dry_run": false,
+        "updated_utc": "2026-12-20T17:30:41+00:00"
+      }
+    }
+  },
+  "source_hash": "d7903c9b4c22f630"
+}

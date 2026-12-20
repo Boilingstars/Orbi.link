@@ -219,3 +219,43 @@
 {"utc": "2026-12-20T17:15:40+00:00", "event": "ok", "experiment": "exp1", "run_id": "S5__B6__s0__a09f09ed3d"}
 {"utc": "2026-12-20T17:15:42+00:00", "event": "start", "experiment": "exp1", "run_id": "S8__B6__s0__eddc21cfff", "method": "B6", "n": 96, "seed": 0, "phase": "main", "params": {"weight_threshold_s": 0.005, "weight_hop_limit": 2, "weight_validity_s": 15.0, "avail_refresh_s": 30.0}}
 {"utc": "2026-12-20T17:15:42+00:00", "event": "ok", "experiment": "exp1", "run_id": "S5__B8__s0__3ea7fc9e38"}
+{"utc": "2026-12-20T17:15:57+00:00", "event": "start", "experiment": "exp1", "run_id": "S8__B8__s0__39367c7e81", "method": "B8", "n": 96, "seed": 0, "phase": "main", "params": {"detect_down_delay_s": 0.05, "hello_interval_s": 0.2, "avail_refresh_s": 30.0}}
+{"utc": "2026-12-20T17:15:57+00:00", "event": "ok", "experiment": "exp1", "run_id": "S5__B3_threshold__s0__75d4b0fd97"}
+{"utc": "2026-12-20T17:16:00+00:00", "event": "start", "experiment": "exp1", "run_id": "S8__O1__s0__ac8b6c3311", "method": "O1", "n": 96, "seed": 0, "phase": "main", "params": {"period_s": 5.0, "expiry_factor": 3.0, "threshold": {"kind": "fixed", "theta_s": 0.001}}}
+{"utc": "2026-12-20T17:16:00+00:00", "event": "ok", "experiment": "exp1", "run_id": "S7__B8__s0__0b5aa8dbbe"}
+{"utc": "2026-12-20T17:16:01+00:00", "event": "start", "experiment": "exp1", "run_id": "S8__O2__s0__87066b9a00", "method": "O2", "n": 96, "seed": 0, "phase": "main", "params": {"period_s": 5.0, "expiry_factor": 3.0, "threshold": {"kind": "adaptive", "theta0_s": 0.001, "alpha": 1.0, "beta": 1.0, "gamma": 1.0, "theta_min_s": 0.0, "theta_max_s": 0.03, "feature_interval_s": 1.0, "ema_tau_s": 5.0}}}
+{"utc": "2026-12-20T17:16:01+00:00", "event": "ok", "experiment": "exp1", "run_id": "S7__B6__s0__226bb32b39"}
+{"utc": "2026-12-20T17:16:08+00:00", "event": "ok", "experiment": "exp1", "run_id": "S5__B3_periodic__s0__8a66756f4b"}
+{"utc": "2026-12-20T17:16:17+00:00", "event": "heartbeat", "experiment": "exp1", "done": 65, "planned": 80, "jobs": 16, "elapsed_s": 240.00479508499848, "eta_s": 55.38572194269196, "rss_bytes": 219103232}
+{"utc": "2026-12-20T17:16:32+00:00", "event": "ok", "experiment": "exp1", "run_id": "S7__O1__s0__a644c6e591"}
+{"utc": "2026-12-20T17:16:45+00:00", "event": "ok", "experiment": "exp1", "run_id": "S7__O2__s0__770e4e4b51"}
+{"utc": "2026-12-20T17:16:59+00:00", "event": "ok", "experiment": "exp1", "run_id": "S5__B5__s0__714154b52b"}
+{"utc": "2026-12-20T17:17:17+00:00", "event": "heartbeat", "experiment": "exp1", "done": 68, "planned": 80, "jobs": 16, "elapsed_s": 300.00540748599815, "eta_s": 52.9421307328232, "rss_bytes": 219103232}
+{"utc": "2026-12-20T17:18:17+00:00", "event": "heartbeat", "experiment": "exp1", "done": 68, "planned": 80, "jobs": 16, "elapsed_s": 360.0063850459992, "eta_s": 63.53053853752927, "rss_bytes": 219103232}
+{"utc": "2026-12-20T17:18:22+00:00", "event": "ok", "experiment": "exp1", "run_id": "S5__O2__s0__ff9ae90a28"}
+{"utc": "2026-12-20T17:18:36+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__B8__s0__39367c7e81"}
+{"utc": "2026-12-20T17:18:48+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__B1__s0__2e4eeb1acc"}
+{"utc": "2026-12-20T17:18:52+00:00", "event": "ok", "experiment": "exp1", "run_id": "S5__O1__s0__43f28f0eb4"}
+{"utc": "2026-12-20T17:18:56+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__B3_threshold__s0__a29f591dbf"}
+{"utc": "2026-12-20T17:18:58+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__B3_periodic__s0__76c461fdbc"}
+{"utc": "2026-12-20T17:18:59+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__B4__s0__3801bbaec5"}
+{"utc": "2026-12-20T17:19:01+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__B2__s0__c921009d07"}
+{"utc": "2026-12-20T17:19:03+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__B6__s0__eddc21cfff"}
+{"utc": "2026-12-20T17:19:17+00:00", "event": "heartbeat", "experiment": "exp1", "done": 77, "planned": 80, "jobs": 16, "elapsed_s": 420.0069532589987, "eta_s": 16.363907269831117, "rss_bytes": 219103232}
+{"utc": "2026-12-20T17:20:17+00:00", "event": "heartbeat", "experiment": "exp1", "done": 77, "planned": 80, "jobs": 16, "elapsed_s": 480.00744783999835, "eta_s": 18.70158887688305, "rss_bytes": 219103232}
+{"utc": "2026-12-20T17:20:19+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__B5__s0__88b334899c"}
+{"utc": "2026-12-20T17:21:06+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__O1__s0__ac8b6c3311"}
+{"utc": "2026-12-20T17:21:17+00:00", "event": "heartbeat", "experiment": "exp1", "done": 79, "planned": 80, "jobs": 16, "elapsed_s": 540.0079275280004, "eta_s": 6.835543386430385, "rss_bytes": 219103232}
+{"utc": "2026-12-20T17:21:44+00:00", "event": "ok", "experiment": "exp1", "run_id": "S8__O2__s0__87066b9a00"}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "queued", "experiment": "exp6", "run_id": "moderate_N96__B3_threshold-000__s100__55accc7df3", "method": "B3_threshold#000", "n": 96, "seed": 100, "phase": "search"}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "queued", "experiment": "exp6", "run_id": "high_N96__B3_threshold-000__s100__8caa4a0e48", "method": "B3_threshold#000", "n": 96, "seed": 100, "phase": "search"}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "queued", "experiment": "exp6", "run_id": "failures_N96__B3_threshold-000__s100__e3a30832b3", "method": "B3_threshold#000", "n": 96, "seed": 100, "phase": "search"}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "queued", "experiment": "exp6", "run_id": "moderate_N96__B3_threshold-001__s100__f16b43c83d", "method": "B3_threshold#001", "n": 96, "seed": 100, "phase": "search"}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "queued", "experiment": "exp6", "run_id": "high_N96__B3_threshold-001__s100__68d0f82bdc", "method": "B3_threshold#001", "n": 96, "seed": 100, "phase": "search"}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "queued", "experiment": "exp6", "run_id": "failures_N96__B3_threshold-001__s100__296fc45cc7", "method": "B3_threshold#001", "n": 96, "seed": 100, "phase": "search"}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "start", "experiment": "exp6", "run_id": "moderate_N96__B3_threshold-000__s100__55accc7df3", "method": "B3_threshold#000", "n": 96, "seed": 100, "phase": "search", "params": {"refresh_s": 10.0, "weight_threshold_s": 0.0003, "min_ls_interval_s": 0.5, "max_age_s": 120.0}}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "start", "experiment": "exp6", "run_id": "moderate_N96__B3_threshold-001__s100__f16b43c83d", "method": "B3_threshold#001", "n": 96, "seed": 100, "phase": "search", "params": {"refresh_s": 30.0, "weight_threshold_s": 0.0003, "min_ls_interval_s": 0.5, "max_age_s": 120.0}}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "start", "experiment": "exp6", "run_id": "high_N96__B3_threshold-001__s100__68d0f82bdc", "method": "B3_threshold#001", "n": 96, "seed": 100, "phase": "search", "params": {"refresh_s": 30.0, "weight_threshold_s": 0.0003, "min_ls_interval_s": 0.5, "max_age_s": 120.0}}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "start", "experiment": "exp6", "run_id": "high_N96__B3_threshold-000__s100__8caa4a0e48", "method": "B3_threshold#000", "n": 96, "seed": 100, "phase": "search", "params": {"refresh_s": 10.0, "weight_threshold_s": 0.0003, "min_ls_interval_s": 0.5, "max_age_s": 120.0}}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "start", "experiment": "exp6", "run_id": "failures_N96__B3_threshold-001__s100__296fc45cc7", "method": "B3_threshold#001", "n": 96, "seed": 100, "phase": "search", "params": {"refresh_s": 30.0, "weight_threshold_s": 0.0003, "min_ls_interval_s": 0.5, "max_age_s": 120.0}}
+{"utc": "2026-12-20T17:21:45+00:00", "event": "start", "experiment": "exp6", "run_id": "failures_N96__B3_threshold-000__s100__e3a30832b3", "method": "B3_threshold#000", "n": 96, "seed": 100, "phase": "search", "params": {"refresh_s": 10.0, "weight_threshold_s": 0.0003, "min_ls_interval_s": 0.5, "max_age_s": 120.0}}

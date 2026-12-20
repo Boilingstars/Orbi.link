@@ -7,6 +7,7 @@ from pathlib import Path
 from orbilink.experiments import Campaign, HyperparameterSearch, summarize_series
 
 
+
 def test_research_plan_counts_match_the_nominal_budget(tmp_path: Path):
     campaign = Campaign("exp6", "research", tmp_path, None, None, None, None, None, None, False, 1)
     specs = HyperparameterSearch(campaign).planned_specs()
@@ -33,3 +34,39 @@ def test_summarize_without_manifest_does_not_crash(tmp_path: Path):
     (run / "metrics.json").write_text('{"row": {"run_id": "demo", "status": "ok", "scenario": "S", "n": 16, "method": "O1", "seed": 0, "phase": "main"}}', encoding="utf-8")
     info = summarize_series(series)
     assert info["ok"] == 1
+    summary = (series / "summary.md").read_text(encoding="utf-8")
+    assert "Профиль smoke" not in summary
+
+
+def test_smoke_summary_keeps_the_smoke_banner(tmp_path: Path):
+    series = tmp_path / "exp1" / "smoke"
+    run = series / "runs" / "demo"
+    run.mkdir(parents=True)
+    (run / "metrics.json").write_text(
+        '{"row": {"run_id": "demo", "status": "ok", "scenario": "S1", "n": 16, "method": "B1", "seed": 0, "phase": "main"}}',
+        encoding="utf-8",
+    )
+    summarize_series(series)
+    summary = (series / "summary.md").read_text(encoding="utf-8")
+    assert "Профиль smoke" in summary
+
+
+def test_research_exp6_report_is_not_labeled_smoke(tmp_path: Path):
+    campaign = Campaign("exp6", "research", tmp_path, None, None, None, None, None, None, False, 1)
+    campaign.dir.mkdir(parents=True)
+    search = HyperparameterSearch(campaign)
+    winners = {
+        fam["id"]: {
+            "method": campaign.ctx.protocols.method(fam["base"]),
+            "selection_status": "NO_FEASIBLE_CONFIG",
+            "candidate": f"{fam['id']}#000",
+            "varied": "",
+            "objective_mean": None,
+            "worst_violation": None,
+        }
+        for fam in search.families
+    }
+    search._write_report([], winners, [])
+    report = (campaign.dir / "selection_report.md").read_text(encoding="utf-8")
+    assert "Профиль smoke" not in report
+    assert "research" in report

@@ -923,11 +923,7 @@ class HyperparameterSearch:
 
             self._store_ask(fam["id"], method)
             if fam["id"] in ("O1", "O2"):
-                study = self._studies[fam["id"]]
-                number = int(method.method_id.split("#")[1])
-                if number < len(study.trials):
-                    self._trials = getattr(self, "_trials", {})
-                    self._trials[method.method_id] = study.trials[number]
+                self._bind_trial(fam, method)
 
             methods.append(method)
             pending.append(method)
@@ -1142,24 +1138,48 @@ class HyperparameterSearch:
 
         return None
 
-    def _tell_search(self, fam: dict, method: MethodConfig, scored: dict) -> None:
-        study = getattr(self, "_studies", {}).get(fam["id"])
-        trial = getattr(self, "_trials", {}).get(method.method_id)
-        if study is None or trial is None:
+    def _bind_trial(self, fam: dict, method: MethodConfig) -> None:
+        # Keep the live Trial from ask(); FrozenTrial cannot be passed to study.tell.
+        import optuna
+
+        study = self._studies[fam["id"]]
+        self._trials = getattr(self, "_trials", {})
+        current = self._trials.get(method.method_id)
+        if isinstance(current, optuna.trial.Trial):
             return
 
-        if trial.state.name != "RUNNING":
+        number = int(method.method_id.split("#")[1])
+        if number >= len(study.trials):
+            return
+
+        frozen = study.trials[number]
+        if frozen.state.name != "RUNNING":
+            return
+
+        self._trials[method.method_id] = optuna.trial.Trial(study, frozen._trial_id)
+
+    def _tell_search(self, fam: dict, method: MethodConfig, scored: dict) -> None:
+        import optuna
+
+        study = getattr(self, "_studies", {}).get(fam["id"])
+        if study is None:
+            return
+
+        self._bind_trial(fam, method)
+        trial = getattr(self, "_trials", {}).get(method.method_id)
+        if trial is None:
+            return
+
+        frozen = study.trials[trial.number]
+        if frozen.state.name != "RUNNING":
             return
 
         if not scored.get("complete") or scored.get("objective_mean") is None or scored.get("worst_violation") is None:
-            study.tell(trial, state=__import__("optuna").trial.TrialState.FAIL)
+            study.tell(trial, state=optuna.trial.TrialState.FAIL)
             return
 
-        if hasattr(trial, "set_constraint"):
-            trial.set_constraint("cells", float(scored["worst_violation"]) - self.delta)
-            study.tell(trial, float(scored["objective_mean"]))
-        else:
-            study.tell(trial.number, float(scored["objective_mean"]), skip_if_finished=True)
+        trial.set_constraint("cells", float(scored["worst_violation"]) - self.delta)
+        study.tell(trial, float(scored["objective_mean"]))
 
     def _rank_score(self, scored: dict) -> float:
         objective = scored["objective_mean"]
@@ -1613,7 +1633,7 @@ class HyperparameterSearch:
             f"Калибровочные seed: {self.calibration_seeds}; валидационные seed: {self.validation_seeds}.",
             "",
         ]
-        if c.profile != "full":
+        if c.profile == "smoke":
             lines += ["**Профиль smoke: укороченные прогоны, параметры не считаются оптимизированными.**", ""]
 
         for fam in self.families:
@@ -1985,7 +2005,7 @@ def _write_summary(series_dir: Path, manifest: dict, rows: list[dict], agg: list
     if superseded:
         lines.append(f"Каталогов прогонов вне текущего манифеста (другая версия кода/конфига): {len(superseded)}; они не входят в таблицы.")
 
-    if manifest["profile"] != "full":
+    if manifest["profile"] == "smoke":
         lines.append("**Профиль smoke: укороченные окна, числа служат только проверкой работоспособности.**")
 
     lines.append("")
