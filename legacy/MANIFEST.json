@@ -1,0 +1,28 @@
+{
+  "source_hash_legacy": "cb56ba7db8db9f2f",
+  "source_hash_evidence": [
+    "first.log",
+    "Orbi.link_hyperparameters_3seeds.csv:source_hash",
+    "N96_W120/manifest.json:source_hash"
+  ],
+  "counts": {
+    "exp2_raw": 96,
+    "exp2_groups": 32,
+    "exp1_candidates": 8,
+    "exp1_plan": 168
+  },
+  "original_sources": [
+    "a5/repeats_20261222/first/original.jsonl",
+    "a5/repeats_20261222/first/*.json",
+    "Orbi.link_hyperparameters_3seeds.csv",
+    "a5/threshold_sweep_3seeds/N96_W120/original.jsonl",
+    "a5/threshold_sweep_3seeds/N96_W120/manifest.json"
+  ],
+  "sha256": {
+    "exp2/raw_legacy.jsonl": "fa72c3d55d299c192e97ee73160283f072dc09ca3bbeea562a859429493d4ab6",
+    "exp2/aggregate_legacy.csv": "8d67ed9c53de6eccf6e5282e7b3ed27834dcefe297120a68b0a451aaf2280c1d",
+    "exp1/reuse_candidates.jsonl": "8698986b78e6937c5b2808d8f6e4d8176163b603d9b9d6b2926ca17d9bc6853f",
+    "exp1/legacy_plan.json": "a66caf966820a566310c76b0cb5d08cd63ec7ef58f73b47b4bb37645dd03b26c",
+    "README.md": "31af75dff537b2977215fdca720ec6a2a8220aadc30a76c573d5dc5481acba02"
+  }
+}
