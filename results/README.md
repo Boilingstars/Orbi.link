@@ -75,6 +75,7 @@ orbital_period_s, error`.
 | `pdr, plr` | доли от `generated` |
 | `pdr_ends_up` | PDR только для пар, у которых оба конца живы при рождении пакета |
 | `lost_<причина>` | `buffer_overflow, ttl, max_age, no_route, loop, link_down` (линия мертва в момент старта передачи), `link_break` (оборвалась в полёте), `node_down, src_down` |
+| `lost_loop_share` | `lost_loop / generated`; при нулевой генерации NA |
 | `conservation_ok` | инвариант выполнен |
 
 ### Задержка

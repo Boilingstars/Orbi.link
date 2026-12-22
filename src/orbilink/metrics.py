@@ -54,7 +54,9 @@ PRIMARY_METRICS = (
     "delay_mean_ms",
     "delay_p95_ms",
     "control_traffic_bps",
+    "control_traffic_bps_per_node",
     "control_overhead_ratio",
+    "lost_loop_share",
 )
 
 
@@ -734,8 +736,10 @@ class MetricObserver:
         for reason in LOSS_REASONS:
             r[f"lost_{reason}"] = self.lost.get(reason, 0)
 
+        r["lost_loop_share"] = (self.lost.get("loop", 0) / self.generated) if self.generated else None
+
         if not self.generated:
-            for key in ("pdr", "plr", "pdr_ends_up"):
+            for key in ("pdr", "plr", "pdr_ends_up", "lost_loop_share"):
                 na[key] = "no_packets_in_cohort"
 
         # Delay of delivered cohort packets in ms: exact mean and max, quantiles from the sample.

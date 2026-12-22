@@ -348,11 +348,11 @@ def _pair(raw, ema):
 
 
 def _loop_share(row: dict) -> float | None:
-    lost = row.get("lost") or 0
-    if not lost:
+    generated = row.get("generated") or 0
+    if not generated:
         return 0.0
 
-    return (row.get("lost_loop") or 0) / lost
+    return (row.get("lost_loop") or 0) / generated
 
 
 def _mean(values):

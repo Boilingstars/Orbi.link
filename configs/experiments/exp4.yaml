@@ -10,10 +10,10 @@ name: exp4
 stage: final
 description: Отказы и переключения, N=96 и 256, фиксированная умеренная нагрузка.
 requires_frozen: true
-methods: [B3_threshold, B4, B5, O1, O2]
+methods: [B3_balanced, B4, B5_balanced, O3_precise, O3_balanced, O3_economy]
 seeds:
   smoke: [200]
-  research: [200, 201, 202]
+  research: [200, 201]
   full: [200, 201, 202, 203, 204]
 profiles:
   smoke: {warmup_s: 2.0, measure_s: 12.0, drain_s: 2.0, sizes: [96], levels: [isl_5s, planned]}

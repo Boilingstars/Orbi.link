@@ -1,0 +1,30 @@
+{
+  "tape_hash": "77355f4131e0dda3",
+  "scenario_id": "rf0.3_W1",
+  "seed": 200,
+  "traffic": {
+    "seed": 200,
+    "n": 48,
+    "lambda_node_pkt_s": 173.74171443526345,
+    "gen_end_s": 330.0,
+    "burst_multiplier": 1.0,
+    "burst_period_s": 10.0,
+    "profile": "uniform",
+    "hotspot_fraction": 0.5,
+    "hotspots": [],
+    "chunk_s": 10.0,
+    "fragment": 1
+  },
+  "expected_packets": 2752068.7566545727,
+  "isl_failure_intervals": 0,
+  "sat_failure_intervals": 0,
+  "interference_episodes": 0,
+  "lambda_node_pkt_s": 173.74171443526345,
+  "offered_load_bps": 95271616.59400557,
+  "rho": 0.3,
+  "reference_sum_capacity_bps": 1357001158.3425143,
+  "reference_mean_hops": 4.273049645390071,
+  "packet_bits": 11424,
+  "gen_end_s": 330.0,
+  "t_end_s": 335.0
+}

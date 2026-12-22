@@ -22,7 +22,7 @@ model_version: 1
 reservoir_size: 200000
 convergence_nodes: 128
 convergence_max_active: 64
-queue_estimate: raw
+queue_estimate: ema
 queue_ema_tau_s: 1.0
 orbi_coalesce: false
 loop_sample_limit: 32

@@ -1,25 +1,25 @@
-# Exp0 — packet window check against a continuous orbit after Exp6 freeze.
-# 48 satellites, B3_threshold and O1, uniform load 0.3 and 0.7, nominal and RF10.
+# Exp0 — packet window check against a continuous orbit.
+# Research: N=48, seed 200, RF rho=0.30 k=0.1, frozen B3/B5 representatives and O3_balanced.
 name: exp0
 stage: final
-description: Сверка шести окон с непрерывным оборотом, seed 200–202, после фиксации Exp6.
+description: Сверка шести окон с непрерывным оборотом после аналитической фиксации.
 requires_frozen: true
-methods: [B3_threshold, O1]
+methods: [B3_balanced, B5_balanced, O3_balanced]
 seeds:
   smoke: [200]
-  research: [200, 201, 202]
+  research: [200]
   full: [200, 201, 202]
 profiles:
-  smoke: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0, sizes: [48], levels: [U0.3]}
-  research: {warmup_s: 30.0, measure_s: 60.0, drain_s: 5.0, sizes: [48], phase_windows: 6}
+  smoke: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0, sizes: [48], levels: [rf0.3]}
+  research: {warmup_s: 30.0, measure_s: 300.0, drain_s: 5.0, sizes: [48], phase_windows: 6}
   full: {warmup_s: 30.0, measure_orbits: 1.0, drain_s: 5.0, sizes: [48]}
 scenario_defaults:
-  radio: nominal
+  radio: rf
   dynamic: true
   traffic_profile: uniform
+  rho: 0.3
+  background_interference_ratio: 0.1
 series:
   - id: windows
     levels:
-      - {id: U0.3, n: 48, rho: 0.3}
-      - {id: U0.7, n: 48, rho: 0.7}
-      - {id: U0.7_RF10, n: 48, rho: 0.7, radio: rf, background_interference_ratio: 10.0}
+      - {id: rf0.3, n: 48, rho: 0.3, radio: rf, background_interference_ratio: 0.1}

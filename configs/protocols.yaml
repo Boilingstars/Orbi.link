@@ -98,3 +98,48 @@ methods:
         period0_s: 5.0
         w_ref_s: 0.013374362527278517   # median forecast weight, N=96, clean RF, phase 0, model_version 1
         period_min_s: 0.5
+  B3_precise:
+    protocol: link_state
+    status: baseline
+    description: B3 analytical precise mode; parameters are resolved from N
+    params: {analytical_family: B3, analytical_mode: precise}
+  B3_balanced:
+    protocol: link_state
+    status: baseline
+    description: B3 analytical balanced mode; parameters are resolved from N
+    params: {analytical_family: B3, analytical_mode: balanced}
+  B3_economy:
+    protocol: link_state
+    status: baseline
+    description: B3 analytical economy mode; parameters are resolved from N
+    params: {analytical_family: B3, analytical_mode: economy}
+  B5_precise:
+    protocol: predictive_ls
+    status: baseline
+    description: B5 analytical precise mode; parameters are resolved from N
+    params: {analytical_family: B5, analytical_mode: precise}
+  B5_balanced:
+    protocol: predictive_ls
+    status: baseline
+    description: B5 analytical balanced mode; parameters are resolved from N
+    params: {analytical_family: B5, analytical_mode: balanced}
+  B5_economy:
+    protocol: predictive_ls
+    status: baseline
+    description: B5 analytical economy mode; parameters are resolved from N
+    params: {analytical_family: B5, analytical_mode: economy}
+  O3_precise:
+    protocol: orbilink
+    status: proposed
+    description: O3 analytical precise mode; parameters are resolved from N
+    params: {analytical_family: O3, analytical_mode: precise}
+  O3_balanced:
+    protocol: orbilink
+    status: proposed
+    description: O3 analytical balanced mode; parameters are resolved from N
+    params: {analytical_family: O3, analytical_mode: balanced}
+  O3_economy:
+    protocol: orbilink
+    status: proposed
+    description: O3 analytical economy mode; parameters are resolved from N
+    params: {analytical_family: O3, analytical_mode: economy}

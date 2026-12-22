@@ -1,0 +1,30 @@
+{
+  "tape_hash": "d41f461232d6a2dd",
+  "scenario_id": "S6",
+  "seed": 0,
+  "traffic": {
+    "seed": 0,
+    "n": 16,
+    "lambda_node_pkt_s": 269.6108620202884,
+    "gen_end_s": 210.0,
+    "burst_multiplier": 1.0,
+    "burst_period_s": 10.0,
+    "profile": "uniform",
+    "hotspot_fraction": 0.5,
+    "hotspots": [],
+    "chunk_s": 10.0,
+    "fragment": 0
+  },
+  "expected_packets": 905892.496388169,
+  "isl_failure_intervals": 2,
+  "sat_failure_intervals": 1,
+  "interference_episodes": 0,
+  "lambda_node_pkt_s": 269.6108620202884,
+  "offered_load_bps": 49280551.80351639,
+  "rho": 0.3,
+  "reference_sum_capacity_bps": 449000583.09870493,
+  "reference_mean_hops": 2.7333333333333334,
+  "packet_bits": 11424,
+  "gen_end_s": 210.0,
+  "t_end_s": 215.0
+}

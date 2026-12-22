@@ -1,0 +1,26 @@
+# Analytical protocol modes. Numbers are stored here; epsilon is theta_ref / w_ref
+# without rounding. T_N = clip(T_ref * N / n_ref, period_min_s, period_max_s).
+n_ref: 96
+w_ref_s: 0.013374362527278517
+period_min_s: 2.5
+period_max_s: 60.0
+theta_min_s: 0.0
+theta_max_s: 0.030
+expiry_factor: 3.0
+lifetime_factor: 3.0
+period_floor_s: 0.5
+modes:
+  precise:
+    theta_ref_s: 0.001
+    t_ref_s: 5.0
+  balanced:
+    theta_ref_s: 0.003
+    t_ref_s: 15.0
+  economy:
+    theta_ref_s: 0.010
+    t_ref_s: 30.0
+# Exp6 is optional and is not used to pick these representatives.
+representatives:
+  B3: balanced
+  B5: balanced
+  O3: balanced

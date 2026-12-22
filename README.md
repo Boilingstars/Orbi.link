@@ -200,7 +200,9 @@ results/
 
 O3 адаптирует порог и период каждого исходящего ISL. Опорный вес `w_ref` — медиана прогнозных весов активных ISL при 96 КА на чистом RF в фазе 0, `model_version` 1.
 
-Очередь `research`: validate → Exp1 → Exp6 → Exp0 → Exp3 → Exp2 → Exp4. Максимум 512 КА. Exp7 в эту очередь не входит.
+Очередь `research`: validate → Exp1 → Exp0 → Exp3 → Exp2 → Exp4. Максимум 512 КА. Exp6 остаётся отдельной опцией (`python -m orbilink experiment --name exp6`) и в серию не входит. Exp7 в эту очередь не входит.
+
+Аналитические режимы `precise` / `balanced` / `economy` заданы в `configs/analytical.yaml`. Для размера N опорный период `T_N = clip(T_ref × N / 96, 2.5, 60)`. Представители B3 и B5 для Exp0/3/4 зафиксированы заранее как `balanced`, потому что калибровка Exp6 в серию не входит.
 
 Перед новой research-серией один раз выполняется пилот модели на seed 90–91:
 
@@ -209,11 +211,11 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_TH
 python -m pip install -e ".[dev]"
 python -m pytest -q
 python -u -m orbilink pilot --jobs 16 --out results/pilot_v2
-python -m orbilink queue --profile research --jobs 16 --out plans/research_v2 --pilot-choice results/pilot_v2/choice.yaml
-python -u -m orbilink queue --profile research --run --jobs 16 --out results/research_v2 --pilot-choice results/pilot_v2/choice.yaml
+python -m orbilink queue --profile research --jobs 16 --out plans/research_v5 --pilot-choice results/pilot_v2_ema/choice.yaml
+python -u -m orbilink queue --profile research --run --jobs 16 --out results/research_v5 --pilot-choice results/pilot_v2_ema/choice.yaml
 ```
 
-Пилот записывает правило выбора до прогонов, затем `choice.yaml` с режимом очереди, объединением Orbi.link и нагрузкой high. Очередь читает этот файл через `--pilot-choice` и переносит выбор в конфиги. Старые каталоги `results/exp*` не перезаписываются. Продолжение той же новой серии: та же команда с `--resume` после проверки хеша. Логи: `results/research_v2/progress.jsonl` и `results/research_v2/<exp>/<profile>/logs/`. Безопасная остановка: SIGINT/SIGTERM родительскому процессу очереди, затем дождаться записи активных `status.json`. На Linux кампанию удобно держать в `tmux`.
+Очередь требует явный `--pilot-choice` и не возвращается к raw, если файл отсутствует или не совпадает с манифестом. Для текущей серии используется EMA: `results/pilot_v2_ema/choice.yaml`. Исторический пилот `results/pilot_v2/choice.yaml` не переписывается. Старые каталоги `results/exp*`, `results/research_v2` и `results/research_v4` не перезаписываются. Продолжение той же серии: та же команда с `--resume` после проверки хеша и choice. Логи: `results/research_v5/progress.jsonl` и `results/research_v5/<exp>/<profile>/logs/`. В консоли строки `start`/`ok`/`fail` и heartbeat каждые 60 с с elapsed/ETA. Безопасная остановка: SIGINT/SIGTERM родительскому процессу очереди, затем дождаться записи активных `status.json`.
 
 ## Ограничения
 

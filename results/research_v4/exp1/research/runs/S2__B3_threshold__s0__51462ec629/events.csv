@@ -1,0 +1,13 @@
+row_type,t_s,element,active_before,phase,owner,change,cause,sampled_reachable_nodes,partition,detection_latency_s,conv90_s,conv95_s,conv100_s,censored,superseded,closed_at_s
+isl_failure_start,52.5,19,true,measure,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+isl_failure_end,57.5,19,false,measure,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+isl_failure_start,84,29,true,measure,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+isl_failure_end,89,29,false,measure,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+convergence,52.5,38,NA,NA,6,down,isl_failure,16,false,0.3,0.412981,0.432609,0.432609,false,false,52.9326
+convergence,52.5,39,NA,NA,7,down,isl_failure,16,false,0.3,0.431462,0.438788,0.438788,false,false,52.9388
+convergence,57.5,39,NA,NA,7,up,isl_failure,16,false,0.3,0.374407,0.374966,0.374966,false,false,57.875
+convergence,57.5,38,NA,NA,6,up,isl_failure,16,false,0.3,0.374285,0.376984,0.376984,false,false,57.877
+convergence,84,59,NA,NA,13,down,isl_failure,16,false,0.3,0.412184,0.430852,0.430852,false,false,84.4309
+convergence,84,58,NA,NA,12,down,isl_failure,16,false,0.3,0.430897,0.43182,0.43182,false,false,84.4318
+convergence,89,59,NA,NA,13,up,isl_failure,16,false,0.3,0.373798,0.374121,0.374121,false,false,89.3741
+convergence,89,58,NA,NA,12,up,isl_failure,16,false,0.3,0.374782,0.375508,0.375508,false,false,89.3755

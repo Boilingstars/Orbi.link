@@ -5,14 +5,14 @@ name: exp3
 stage: final
 description: Влияние полезной нагрузки, N=48 и 96, номинальный канал, без внеплановых отказов.
 requires_frozen: true
-methods: [B3_threshold, B4, B5, O1, O2]
+methods: [B3_balanced, B4, B5_balanced, O3_precise, O3_balanced, O3_economy]
 seeds:
   smoke: [200]
-  research: [200, 201, 202]
+  research: [200, 201]
   full: [200, 201, 202, 203, 204]
 profiles:
   smoke: {warmup_s: 2.0, measure_s: 5.0, drain_s: 1.0, sizes: [48], levels: [U0.3, U1.1, H0.7, BU0.7]}
-  research: {warmup_s: 30.0, measure_s: 60.0, drain_s: 5.0, sizes: [48, 96], levels: [U0.3, U0.7, U1.1, H0.3, H0.7, H1.1, BU0.3, BU0.7, BU1.1, RF0, RF1, RF3, RF10], phase_pairs: true}
+  research: {warmup_s: 30.0, measure_s: 300.0, drain_s: 5.0, sizes: [48, 96], levels: [U0.3, U0.7, U1.1, H0.3, H0.7, H1.1, BU0.3, BU0.7, BU1.1, RF0, RF1, RF3, RF10]}
   full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
 scenario_defaults:
   radio: nominal

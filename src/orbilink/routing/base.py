@@ -171,7 +171,8 @@ def parse_params(params_cls, raw: dict, where: str):
         return None
 
     names = {f.name for f in fields(params_cls)}
-    unknown = set(raw) - names
+    meta = {"analytical_family", "analytical_mode", "theta_ref_s", "t_n_s", "epsilon"}
+    unknown = set(raw) - names - meta
     if unknown:
         raise ConfigError(f"{where}: unknown params {sorted(unknown)}")
 
@@ -179,4 +180,4 @@ def parse_params(params_cls, raw: dict, where: str):
     if missing:
         raise ConfigError(f"{where}: missing params {missing}")
 
-    return params_cls(**raw)
+    return params_cls(**{k: v for k, v in raw.items() if k in names})

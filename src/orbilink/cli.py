@@ -122,22 +122,37 @@ def _run_pilot(args) -> int:
 
 
 def _run_queue(args) -> int:
-    from orbilink.config import load_protocols
-    from orbilink.experiments import frozen_ready, run_campaign, run_validation
+    from orbilink.experiments import run_campaign, run_validation
     from orbilink.pilot import apply_choice
 
     configs = Path(args.configs) if args.configs else None
-    if args.run and args.profile == "research":
-        choice = Path(args.pilot_choice) if args.pilot_choice else Path(args.out) / "pilot" / "choice.yaml"
-        if not choice.exists():
-            alt = Path("results/pilot_v2/choice.yaml")
-            choice = alt if alt.exists() else choice
+    if args.profile == "research":
+        if not args.pilot_choice:
+            print("research queue needs an explicit --pilot-choice; refusing to fall back to raw")
+            return 1
 
+        choice = Path(args.pilot_choice)
         if not choice.exists():
-            print("research queue needs a frozen pilot choice; run: python -m orbilink pilot --out results/pilot_v2")
+            print(f"research queue choice file is missing: {choice}")
             return 1
 
         apply_choice(configs or Path("configs"), choice)
+        from orbilink.config import load_sim
+        import yaml
+        chosen = yaml.safe_load(choice.read_text(encoding="utf-8"))
+        sim = load_sim((configs or Path("configs")) / "sim.yaml")
+        if sim.queue_estimate != chosen.get("queue_estimate"):
+            print(f"queue_estimate {sim.queue_estimate!r} does not match choice {chosen.get('queue_estimate')!r}")
+            return 1
+
+        manifest_path = Path(args.out) / "campaign_manifest.json"
+        if args.resume and manifest_path.exists():
+            from orbilink.provenance import read_json
+            manifest = read_json(manifest_path)
+            previous = (manifest.get("choice") or {}).get("queue_estimate")
+            if previous and previous != chosen.get("queue_estimate"):
+                print(f"resume choice mismatch: manifest has {previous!r}, choice has {chosen.get('queue_estimate')!r}")
+                return 1
 
     failed = 0
     if args.run:
@@ -149,8 +164,23 @@ def _run_queue(args) -> int:
     else:
         print(f"validate {args.profile}: plan only, results are not written")
 
-    names = ("exp1", "exp6", "exp0", "exp3", "exp2", "exp4")
+    names = ("exp1", "exp0", "exp3", "exp2", "exp4")
     protocols = args.protocols
+    from orbilink.analytical import write_analytical_freeze
+    from orbilink.config import load_sim
+    freeze_path = Path(args.out) / "analytical" / "frozen_protocols.yaml"
+    sim = load_sim((configs or Path("configs")) / "sim.yaml")
+    write_analytical_freeze(configs or Path("configs"), freeze_path, queue_estimate=sim.queue_estimate, profile=args.profile)
+    protocols = str(freeze_path)
+    if args.run:
+        from orbilink.provenance import read_json, write_json
+        manifest_path = Path(args.out) / "campaign_manifest.json"
+        manifest = read_json(manifest_path) if manifest_path.exists() else {"experiments": {}}
+        if args.pilot_choice:
+            import yaml
+            manifest["choice"] = yaml.safe_load(Path(args.pilot_choice).read_text(encoding="utf-8"))
+            write_json(manifest_path, manifest)
+
     for name in names:
         try:
             status = run_campaign(
@@ -172,18 +202,6 @@ def _run_queue(args) -> int:
         if args.run and status["failed"]:
             print(f"{name} {args.profile}: stage failed; later stages are blocked")
             return 1
-
-        frozen = Path(args.out) / "exp6" / args.profile / "frozen_protocols.yaml"
-        if name == "exp6":
-            if args.run:
-                ready, reason = frozen_ready(frozen, args.profile)
-                if not ready:
-                    print(f"exp6 {args.profile}: {reason}; later stages are blocked")
-                    return 1
-
-                protocols = str(frozen)
-            elif frozen.exists():
-                protocols = str(frozen)
 
     return 0 if failed == 0 else 1
 

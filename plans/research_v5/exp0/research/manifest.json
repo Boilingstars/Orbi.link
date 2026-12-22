@@ -1,0 +1,250 @@
+{
+  "experiment": "exp0",
+  "profile": "research",
+  "stage": "final",
+  "description": "Сверка шести окон с непрерывным оборотом после аналитической фиксации.",
+  "created_utc": "2026-12-20T18:21:03+00:00",
+  "dry_run": true,
+  "protocols_file": "plans/research_v5/analytical/frozen_protocols.yaml",
+  "protocols_frozen": true,
+  "untuned": false,
+  "timing": {
+    "warmup_s": 30.0,
+    "drain_s": 5.0,
+    "measure_s": 300.0,
+    "measure_orbits": null,
+    "static_measure_s": null,
+    "static_failure_measure_s": null,
+    "failure_measure_s": null,
+    "phase_windows": 6,
+    "phase_pairs": false,
+    "sizes": [
+      48
+    ],
+    "levels": null
+  },
+  "filters": {
+    "seeds": null,
+    "sizes": null,
+    "methods": null,
+    "scenarios": null
+  },
+  "counts": {
+    "runs": 21,
+    "scenarios": 7,
+    "methods": 3,
+    "seeds": [
+      200
+    ]
+  },
+  "estimate": {
+    "cpu_hours": 12.01134121516165,
+    "wall_hours_at_jobs": 0.7507088259476031,
+    "peak_memory_gb": 0.213225922952651,
+    "model": "extrapolated from COST_* constants; not a measurement of this version",
+    "measured": false
+  },
+  "environment": {
+    "python": "3.14.4",
+    "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+    "machine": "x86_64",
+    "processor": "",
+    "cpu_count": 16,
+    "numpy": "2.5.5",
+    "yaml": "6.0.5",
+    "git_commit": "71fa829a22d93c75d621f289293d6f8899b78280",
+    "source_hash": "cb56ba7db8db9f2f",
+    "started_utc": "2026-12-20T18:21:03+00:00"
+  },
+  "runs": [
+    {
+      "run_id": "rf0.3_W0__B3_balanced__s200__81111ee065",
+      "phase": "main",
+      "scenario": "rf0.3_W0",
+      "n": 48,
+      "method": "B3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W1__B3_balanced__s200__08e313701b",
+      "phase": "main",
+      "scenario": "rf0.3_W1",
+      "n": 48,
+      "method": "B3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W2__B3_balanced__s200__43d3177278",
+      "phase": "main",
+      "scenario": "rf0.3_W2",
+      "n": 48,
+      "method": "B3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W3__B3_balanced__s200__3003f71382",
+      "phase": "main",
+      "scenario": "rf0.3_W3",
+      "n": 48,
+      "method": "B3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W4__B3_balanced__s200__66d8f26b7b",
+      "phase": "main",
+      "scenario": "rf0.3_W4",
+      "n": 48,
+      "method": "B3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W5__B3_balanced__s200__b6390f5bcb",
+      "phase": "main",
+      "scenario": "rf0.3_W5",
+      "n": 48,
+      "method": "B3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W0__B5_balanced__s200__1edfb57b12",
+      "phase": "main",
+      "scenario": "rf0.3_W0",
+      "n": 48,
+      "method": "B5_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W1__B5_balanced__s200__537baf7bc3",
+      "phase": "main",
+      "scenario": "rf0.3_W1",
+      "n": 48,
+      "method": "B5_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W2__B5_balanced__s200__c41c92a19e",
+      "phase": "main",
+      "scenario": "rf0.3_W2",
+      "n": 48,
+      "method": "B5_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W3__B5_balanced__s200__a4315c9304",
+      "phase": "main",
+      "scenario": "rf0.3_W3",
+      "n": 48,
+      "method": "B5_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W4__B5_balanced__s200__174841ae59",
+      "phase": "main",
+      "scenario": "rf0.3_W4",
+      "n": 48,
+      "method": "B5_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W5__B5_balanced__s200__848effad49",
+      "phase": "main",
+      "scenario": "rf0.3_W5",
+      "n": 48,
+      "method": "B5_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W0__O3_balanced__s200__8be8bb5335",
+      "phase": "main",
+      "scenario": "rf0.3_W0",
+      "n": 48,
+      "method": "O3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W1__O3_balanced__s200__2b6bfdcb91",
+      "phase": "main",
+      "scenario": "rf0.3_W1",
+      "n": 48,
+      "method": "O3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W2__O3_balanced__s200__be9625639d",
+      "phase": "main",
+      "scenario": "rf0.3_W2",
+      "n": 48,
+      "method": "O3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W3__O3_balanced__s200__4904d64ff0",
+      "phase": "main",
+      "scenario": "rf0.3_W3",
+      "n": 48,
+      "method": "O3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W4__O3_balanced__s200__e9b8cfbb93",
+      "phase": "main",
+      "scenario": "rf0.3_W4",
+      "n": 48,
+      "method": "O3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3_W5__O3_balanced__s200__a9895dfb32",
+      "phase": "main",
+      "scenario": "rf0.3_W5",
+      "n": 48,
+      "method": "O3_balanced",
+      "seed": 200,
+      "est_cpu_s": 590.3
+    },
+    {
+      "run_id": "rf0.3__B3_balanced__s200__da9ec47c58",
+      "phase": "orbit",
+      "scenario": "rf0.3",
+      "n": 48,
+      "method": "B3_balanced",
+      "seed": 200,
+      "est_cpu_s": 10872.1
+    },
+    {
+      "run_id": "rf0.3__B5_balanced__s200__07384fd7a2",
+      "phase": "orbit",
+      "scenario": "rf0.3",
+      "n": 48,
+      "method": "B5_balanced",
+      "seed": 200,
+      "est_cpu_s": 10872.1
+    },
+    {
+      "run_id": "rf0.3__O3_balanced__s200__a0671dfd6d",
+      "phase": "orbit",
+      "scenario": "rf0.3",
+      "n": 48,
+      "method": "O3_balanced",
+      "seed": 200,
+      "est_cpu_s": 10872.1
+    }
+  ]
+}

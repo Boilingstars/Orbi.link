@@ -39,6 +39,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from orbilink.analytical import load_analytical, resolve_method, runtime_stats
 from orbilink.config import (
     ConfigError,
     MethodConfig,
@@ -278,13 +279,17 @@ class RunSpec:
 def run_single(ctx: Context, spec: RunSpec, *, keep_trace: int = 0) -> dict:
     """Build the tape and the simulator of one run, run it and return its tables."""
     scenario = spec.scenario
+    spec = replace(spec, method=resolve_method(spec.method, scenario.n, load_analytical(ctx.configs / "analytical.yaml")))
     world = ctx.world(scenario)
     warmup, measure, drain = resolve_timing(spec.timing, scenario, world.period_s)
     tape = make_tape(ctx.sim, world, scenario, spec.seed, warmup, warmup + measure, warmup + measure + drain)
-    observer = simulate(world, tape, ctx.sim, scenario, spec.method, ctx.protocols, (warmup, measure, drain), spec.seed, keep_trace=keep_trace)
+    sim = build_simulator(world, tape, ctx.sim, scenario, spec.method, ctx.protocols, (warmup, measure, drain), spec.seed, keep_trace=keep_trace)
+    sim.run()
+    observer = sim.observer
 
     row = _identity_row(spec, tape, (warmup, measure, drain), world.period_s)
     row.update(observer.result)
+    row.update(runtime_stats(sim, spec))
     return {
         "row": row,
         "na_reasons": observer.na_reasons,
@@ -425,30 +430,39 @@ class Campaign:
 
         # Scenario-major order keeps the per-process world and tape caches warm.
         specs = [
-            RunSpec(self.name, self.profile, sc, m, seed, self.timing, phase)
+            RunSpec(self.name, self.profile, sc, self._resolved(m, sc.n), seed, self.timing, phase)
             for sc in scenario_list
             for seed in seed_list
             for m in method_list
         ]
         if self.name == "exp2" and self.profile == "research" and not (methods or self.filters["methods"]):
-            o3 = self.ctx.protocols.method("O3")
+            extra_ids = ("B3_precise", "B3_economy", "B5_precise", "B5_economy")
+            extra = [self.ctx.protocols.method(mid) for mid in extra_ids if mid in self.ctx.protocols.methods]
             specs.extend(
-                RunSpec(self.name, self.profile, sc, o3, seed, self.timing, phase)
+                RunSpec(self.name, self.profile, sc, self._resolved(m, sc.n), seed, self.timing, phase)
                 for sc in scenario_list if sc.level == "rho0.3" or sc.id.startswith("rho0.3")
                 for seed in seed_list
+                for m in extra
             )
 
         specs = self._expand_research(specs)
         if self.name == "exp0" and self.profile == "research":
             orbit = replace(self.timing, measure_s=None, measure_orbits=1.0, phase_windows=None)
             specs.extend(
-                RunSpec(self.name, self.profile, sc, m, seed, orbit, "orbit")
+                RunSpec(self.name, self.profile, sc, self._resolved(m, sc.n), seed, orbit, "orbit")
                 for sc in scenario_list
                 for seed in seed_list
                 for m in method_list
             )
 
         return specs
+
+    def _resolved(self, method: MethodConfig, n: int) -> MethodConfig:
+        path = self.configs / "analytical.yaml"
+        if not method.params.get("analytical_mode"):
+            return method
+
+        return resolve_method(method, n, load_analytical(path))
 
     def scenarios(self) -> list[ScenarioConfig]:
         f = self.filters
@@ -667,6 +681,7 @@ class Campaign:
         failed = sum(1 for r in results if r["status"] == "failed")
         skipped = sum(1 for r in results if r["status"] == "skipped_ok")
         _update_campaign_manifest(self.out_root, self.name, self.profile, {"planned": info["planned"], "ok": info["ok"], "failed": info["failed"]})
+        _write_stage_report(self.dir)
         line = f"{self.name} {self.profile}: {info['ok']}/{info['planned']} ok, {failed} failed, {skipped} resumed -> {self.dir}"
         return {"summary_line": line, "failed": failed}
 
@@ -1798,7 +1813,18 @@ def _write_progress(out_root: Path, row: dict) -> None:
         fh.write(json.dumps(row, ensure_ascii=True) + "\n")
         fh.flush()
 
-    print(f"{row['utc']} {row.get('event')} {row.get('experiment', '')} {row.get('run_id', '')}", flush=True)
+    event = row.get("event")
+    if event == "heartbeat":
+        eta = row.get("eta_s")
+        eta_txt = f"{eta:.0f}s" if isinstance(eta, (int, float)) else "NA"
+        print(
+            f"{row['utc']} heartbeat {row.get('experiment', '')} "
+            f"done={row.get('done')}/{row.get('planned')} elapsed={row.get('elapsed_s', 0):.0f}s eta={eta_txt}",
+            flush=True,
+        )
+        return
+
+    print(f"{row['utc']} {event} {row.get('experiment', '')} {row.get('run_id', '')}", flush=True)
 
 
 class _Heartbeat:
@@ -1987,6 +2013,49 @@ def _metric_columns(rows: list[dict]) -> list[str]:
 
     primary = [k for k in PRIMARY_METRICS if k in seen]
     return primary + [k for k in seen if k not in primary]
+
+
+def _write_stage_report(series_dir: Path) -> None:
+    runs_path = series_dir / "runs.csv"
+    if not runs_path.exists():
+        return
+
+    rows = [r for r in read_csv(runs_path) if r.get("status") == "ok"]
+    table = []
+    for row in rows:
+        table.append({
+            "scenario": row.get("scenario"),
+            "method": row.get("method"),
+            "seed": row.get("seed"),
+            "n": row.get("n"),
+            "pdr": row.get("pdr"),
+            "stretch_violation_eps0.1": row.get("stretch_violation_eps0.1"),
+            "delay_p95_ms": row.get("delay_p95_ms"),
+            "control_traffic_bps_per_node": row.get("control_traffic_bps_per_node"),
+            "lost_loop_share": row.get("lost_loop_share"),
+            "t_n_s": row.get("t_n_s"),
+            "t_e_mean_s": row.get("t_e_mean_s"),
+            "wall_clock_s": row.get("wall_clock_s"),
+        })
+
+    write_csv(series_dir / "stage_table.csv", table)
+    lines = [
+        f"# {series_dir.parent.name} — краткий отчёт",
+        "",
+        f"Завершённых прогонов: {len(rows)}.",
+        "",
+        "| scenario | method | seed | PDR | Stretch viol | P95 delay, ms | R_ctrl/node | loop/generated | T_N | T_e mean | wall, s |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in table:
+        lines.append(
+            f"| {row['scenario']} | {row['method']} | {row['seed']} | {row['pdr']} | {row['stretch_violation_eps0.1']} | "
+            f"{row['delay_p95_ms']} | {row['control_traffic_bps_per_node']} | {row['lost_loop_share']} | "
+            f"{row['t_n_s']} | {row['t_e_mean_s']} | {row['wall_clock_s']} |"
+        )
+
+    lines.append("")
+    (series_dir / "stage_report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 def _write_summary(series_dir: Path, manifest: dict, rows: list[dict], agg: list[dict], superseded: list[str]) -> None:
@@ -2320,7 +2389,7 @@ def frozen_ready(path: Path, profile: str) -> tuple[bool, str]:
 
 def _require_usable_frozen(protocols: ProtocolSet, name: str, profile: str, current_hash: str) -> None:
     if not protocols.frozen:
-        raise ConfigError(f"{name} --profile {profile} needs --protocols <frozen_protocols.yaml> written by exp6")
+        raise ConfigError(f"{name} --profile {profile} needs --protocols <frozen_protocols.yaml>")
 
     if protocols.smoke_only:
         raise ConfigError(f"{name} --profile {profile} needs a complete frozen file, not a smoke-only or partial one")
@@ -2329,6 +2398,13 @@ def _require_usable_frozen(protocols: ProtocolSet, name: str, profile: str, curr
     frozen_hash = meta.get("source_hash")
     if frozen_hash and frozen_hash != current_hash:
         raise ConfigError(f"{name}: frozen source_hash {frozen_hash} does not match current {current_hash}")
+
+    if meta.get("kind") == "analytical":
+        missing = [mid for mid in ("B3_balanced", "B5_balanced", "O3_precise", "O3_balanced", "O3_economy") if mid not in protocols.methods]
+        if missing:
+            raise ConfigError(f"{name}: analytical frozen file is missing {missing}")
+
+        return
 
     selection = meta.get("selection") or {}
     bad = [fam for fam, item in selection.items() if (item or {}).get("status") != "FEASIBLE"]
