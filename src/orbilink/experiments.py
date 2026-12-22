@@ -87,13 +87,18 @@ MIN_SEPARATION_M = 1.0
 
 def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | None = None, protocols_path: str | None = None,
                  seeds=None, sizes=None, methods=None, scenarios=None, resume: bool = False, dry_run: bool = False,
-                 jobs: int = 1) -> dict:
+                 jobs: int = 1, reuse_from=None) -> dict:
     campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
-                        dry_run=dry_run)
+                        dry_run=dry_run, reuse_from=reuse_from)
     if dry_run:
         return campaign.dry_run()
 
     return campaign.run()
+
+
+EXP3_PRIORITY = ("U0.3_N48", "BU0.3_N96", "BU0.3_N128", "RF3_N128", "H0.7_N128")
+EXP3_REUSE_METHODS = ("B5", "B6")
+EXP3_NEW_METHODS = ("B3", "B4", "O3")
 
 
 EXP0_TOLERANCE = {
@@ -397,7 +402,7 @@ def summarize_results(root: Path) -> list[str]:
 
 class Campaign:
     def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
-                 dry_run: bool = False) -> None:
+                 dry_run: bool = False, reuse_from=None) -> None:
         self.name = name
         self.profile = profile
         self.out_root = out_root
@@ -421,6 +426,7 @@ class Campaign:
         self.dir = out_root / name / profile
         self.source = source_hash()
         self.timing = self.exp.profiles[profile]
+        self.reuse_from = Path(reuse_from) if reuse_from else None
 
     def plan(self, methods: list[MethodConfig] | None = None, seeds=None, phase: str = "main", scenarios=None) -> list[RunSpec]:
         f = self.filters
@@ -455,7 +461,22 @@ class Campaign:
                 for m in method_list
             )
 
-        return specs
+        return self._order_exp3(specs)
+
+    def _order_exp3(self, specs: list[RunSpec]) -> list[RunSpec]:
+        if self.name != "exp3" or self.profile != "research":
+            return specs
+
+        priority, n128, rest = [], [], []
+        for spec in specs:
+            if spec.scenario.id in EXP3_PRIORITY:
+                priority.append(spec)
+            elif spec.scenario.n == 128:
+                n128.append(spec)
+            else:
+                rest.append(spec)
+
+        return priority + n128 + rest
 
     def _resolved(self, method: MethodConfig, n: int) -> MethodConfig:
         path = self.configs / "analytical.yaml"
@@ -529,8 +550,14 @@ class Campaign:
 
         specs = self.plan()
         self._write_manifest(specs)
+        if self.reuse_from:
+            combine_exp3_results(self.out_root, self.reuse_from, self.profile)
+
         results = self.execute(specs)
         info = summarize_series(self.dir)
+        if self.reuse_from:
+            combine_exp3_results(self.out_root, self.reuse_from, self.profile)
+
         return self._finish(results, info)
 
     def dry_run(self) -> dict:
@@ -554,7 +581,11 @@ class Campaign:
             todo.append((spec, run_id))
 
         # Sequential in-process, or independent worker processes.
-        heartbeat = _Heartbeat(self.out_root, self.name, len(todo), self.jobs)
+        on_tick = None
+        if self.reuse_from:
+            on_tick = lambda: combine_exp3_results(self.out_root, self.reuse_from, self.profile)
+
+        heartbeat = _Heartbeat(self.out_root, self.name, len(todo), self.jobs, on_tick=on_tick)
         heartbeat.start()
         try:
             if self.jobs == 1 or len(todo) <= 1:
@@ -1758,6 +1789,206 @@ def summarize_series(series_dir: Path) -> dict:
     }
 
 
+def combine_exp3_results(out_root: Path, reuse_root: Path, profile: str = "research") -> dict:
+    """Join imported B5/B6 rows with new B3/B4/O3 runs into results/exp3_v6/comparison."""
+    out_root = Path(out_root)
+    reuse_series = Path(reuse_root) / "exp3" / profile
+    new_series = out_root / "exp3" / profile
+    dest = out_root / "comparison"
+    dest.mkdir(parents=True, exist_ok=True)
+
+    imported, import_rows = _load_reusable_exp3(reuse_series)
+    fresh = _load_series_rows(new_series)
+    combined = list(imported.values()) + list(fresh.values())
+    reuse_records = []
+    seen = set()
+    for row in imported.values():
+        key = _exp3_cell_key(row)
+        seen.add(key)
+        reuse_records.append(_reuse_record(row, source="exp3_pre_b5b6", reason=import_rows[key]["reason"]))
+
+    for row in fresh.values():
+        key = _exp3_cell_key(row)
+        seen.add(key)
+        reuse_records.append(_reuse_record(row, source="exp3_v6", reason="new_run" if row.get("status") == "ok" else row.get("status") or "missing"))
+
+    for key, item in import_rows.items():
+        if key not in seen:
+            reuse_records.append(item)
+
+    write_csv(dest / "reuse.csv", reuse_records)
+    if combined:
+        metric_keys = [k for k in _metric_columns(combined) if k != "_run_dir"]
+        columns = [c for c in ID_COLUMNS] + metric_keys
+        write_csv(dest / "runs.csv", combined, columns)
+        groups = ["phase", "scenario", "series", "level", "n", "method", "protocol_config_id"]
+        numeric = [k for k in metric_keys if any(isinstance(r.get(k), (int, float)) and not isinstance(r.get(k), bool) for r in combined)]
+        write_csv(dest / "aggregate.csv", aggregate(combined, groups, numeric))
+
+    control = []
+    for row in combined:
+        if row.get("status") != "ok":
+            continue
+
+        run_dir = Path(row["_run_dir"]) if row.get("_run_dir") else None
+        path = (run_dir / "control.csv") if run_dir else None
+        if path and path.exists():
+            ident = {"run_id": row["run_id"], "scenario": row.get("scenario"), "n": row.get("n"), "method": row.get("method"), "seed": row.get("seed")}
+            control.extend({**ident, **r} for r in read_csv(path))
+
+    write_csv(dest / "control_breakdown.csv", control)
+    for row in combined:
+        row.pop("_run_dir", None)
+
+    complete = _exp3_complete_groups(combined)
+    accepted = sum(1 for r in reuse_records if r.get("reason") == "imported")
+    new_ok = sum(1 for r in reuse_records if r.get("reason") == "new_run")
+    failed = sum(1 for r in combined if r.get("status") == "failed")
+    write_json(dest / "manifest.json", {
+        "kind": "exp3_v6_comparison",
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "reuse_root": str(reuse_root),
+        "new_root": str(out_root),
+        "imported": accepted,
+        "new_ok": new_ok,
+        "failed": failed,
+        "complete_groups": complete,
+        "rows": len(combined),
+    })
+    _write_exp3_comparison_summary(dest, combined, complete, accepted, new_ok, failed)
+    return {"imported": accepted, "new_ok": new_ok, "complete_groups": complete, "failed": failed}
+
+
+def _exp3_cell_key(row: dict) -> tuple:
+    return (str(row.get("scenario")), str(row.get("method")), int(row.get("seed") or 0), str(row.get("phase") or "main"))
+
+
+def _reuse_record(row: dict, *, source: str, reason: str) -> dict:
+    return {
+        "cell": f"{row.get('scenario')}__{row.get('method')}__s{row.get('seed')}",
+        "scenario": row.get("scenario"),
+        "method": row.get("method"),
+        "n": row.get("n"),
+        "seed": row.get("seed"),
+        "source": source,
+        "source_run_id": row.get("run_id"),
+        "source_hash": row.get("source_hash"),
+        "protocol_config_id": row.get("protocol_config_id"),
+        "tape_hash": row.get("tape_hash"),
+        "status": row.get("status"),
+        "reason": reason,
+    }
+
+
+def _load_series_rows(series_dir: Path) -> dict:
+    rows = {}
+    runs = series_dir / "runs"
+    if not runs.exists():
+        return rows
+
+    for metrics_path in runs.glob("*/metrics.json"):
+        data = read_json(metrics_path)
+        row = dict(data["row"])
+        status_path = metrics_path.parent / "status.json"
+        if status_path.exists():
+            row["status"] = read_json(status_path).get("status", row.get("status"))
+        else:
+            row.setdefault("status", "ok")
+
+        row["_run_dir"] = str(metrics_path.parent)
+        env = data.get("environment") or {}
+        row.setdefault("source_hash", env.get("source_hash"))
+        manifest_path = series_dir / "manifest.json"
+        if manifest_path.exists() and not row.get("source_hash"):
+            env = (read_json(manifest_path).get("environment") or {})
+            row["source_hash"] = env.get("source_hash")
+
+        rows[_exp3_cell_key(row)] = row
+
+    return rows
+
+
+def _load_reusable_exp3(series_dir: Path) -> tuple[dict, dict]:
+    accepted = {}
+    records = {}
+    for key, row in _load_series_rows(series_dir).items():
+        method = row.get("method")
+        reason = _reuse_reason(row)
+        records[key] = _reuse_record(row, source="exp3_pre_b5b6", reason=reason)
+        if reason == "imported":
+            accepted[key] = row
+
+    return accepted, records
+
+
+def _reuse_reason(row: dict) -> str:
+    if row.get("method") not in EXP3_REUSE_METHODS:
+        return "wrong_method"
+
+    run_dir = Path(row["_run_dir"]) if row.get("_run_dir") else None
+    if not run_dir or not (run_dir / "metrics.json").exists() or not (run_dir / "status.json").exists():
+        return "missing_files"
+
+    if row.get("status") != "ok":
+        return f"status_{row.get('status')}"
+
+    if not row.get("conservation_ok"):
+        return "conservation_failed"
+
+    if (row.get("warmup_s"), row.get("measure_s"), row.get("drain_s")) != (30.0, 180.0, 5.0):
+        return "window_mismatch"
+
+    if int(row.get("seed") or 0) != 200:
+        return "seed_mismatch"
+
+    return "imported"
+
+
+def _exp3_complete_groups(rows: list[dict]) -> int:
+    groups = {}
+    for row in rows:
+        if row.get("status") != "ok":
+            continue
+
+        key = (row.get("scenario"), row.get("seed"), row.get("phase") or "main")
+        groups.setdefault(key, set()).add(row.get("method"))
+
+    needed = set(EXP3_REUSE_METHODS + EXP3_NEW_METHODS)
+    return sum(1 for methods in groups.values() if needed <= methods)
+
+
+def _write_exp3_comparison_summary(dest: Path, rows: list[dict], complete: int, imported: int, new_ok: int, failed: int) -> None:
+    lines = [
+        "# Exp3 v6 — сравнение",
+        "",
+        f"Импортировано B5/B6: {imported}. Новых ok: {new_ok}. Упавших: {failed}. Полных групп из пяти методов: {complete}.",
+        "",
+        "Один seed 200, окно 180 с. Это не оценка межсидовой дисперсии.",
+        "",
+    ]
+    by_group = {}
+    for row in rows:
+        if row.get("status") != "ok":
+            continue
+
+        by_group.setdefault((row.get("scenario"), row.get("n")), []).append(row)
+
+    shown = ["pdr", "stretch_violation_eps0.1", "delay_p95_ms", "control_traffic_bps_per_node", "lost_loop_share"]
+    for key in sorted(by_group, key=lambda item: (str(item[0]), int(item[1] or 0))):
+        members = sorted(by_group[key], key=lambda r: str(r.get("method")))
+        if len({m.get("method") for m in members}) < 2:
+            continue
+
+        lines += [f"## {key[0]}", "", "| метод | " + " | ".join(shown) + " |", "|---|---:|" + "---:|" * len(shown)]
+        for row in members:
+            cells = [_fmt(row.get(name)) for name in shown]
+            lines.append(f"| {row.get('method')} | " + " | ".join(cells) + " |")
+
+        lines.append("")
+
+    (dest / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+
+
 def screening_checks(row: dict) -> tuple[list[str], list[str]]:
     """Exp1 invariants: FAIL reasons and WARN notes of one run."""
     fails, warns = [], []
@@ -1828,11 +2059,12 @@ def _write_progress(out_root: Path, row: dict) -> None:
 
 
 class _Heartbeat:
-    def __init__(self, out_root: Path, experiment: str, planned: int, jobs: int) -> None:
+    def __init__(self, out_root: Path, experiment: str, planned: int, jobs: int, on_tick=None) -> None:
         self.out_root = Path(out_root)
         self.experiment = experiment
         self.planned = planned
         self.jobs = jobs
+        self.on_tick = on_tick
         self.done = 0
         self._stop = threading.Event()
         self._thread = None
@@ -1871,6 +2103,11 @@ class _Heartbeat:
                 "eta_s": eta,
                 "rss_bytes": rss,
             })
+            if self.on_tick is not None:
+                try:
+                    self.on_tick()
+                except Exception as exc:
+                    _write_progress(self.out_root, {"event": "combine_error", "experiment": self.experiment, "error": str(exc)})
 
 
 def read_csv(path: Path) -> list[dict]:
@@ -2403,6 +2640,13 @@ def _require_usable_frozen(protocols: ProtocolSet, name: str, profile: str, curr
         missing = [mid for mid in ("B3_balanced", "B5_balanced", "O3_precise", "O3_balanced", "O3_economy") if mid not in protocols.methods]
         if missing:
             raise ConfigError(f"{name}: analytical frozen file is missing {missing}")
+
+        return
+
+    if meta.get("kind") == "exp3_fixed":
+        missing = [mid for mid in ("B3", "B4", "B5", "B6", "O3") if mid not in protocols.methods]
+        if missing:
+            raise ConfigError(f"{name}: exp3 freeze is missing {missing}")
 
         return
 

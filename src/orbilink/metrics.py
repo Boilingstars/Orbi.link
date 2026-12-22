@@ -799,6 +799,8 @@ class MetricObserver:
         w = self.window
         r["updates_initiated_per_s"] = w.get("updates_initiated", 0) / window
         r["records_initiated_per_s"] = w.get("records_initiated", 0) / window
+        for cause in ("init", "interval", "avail_change", "avail_confirm", "threshold", "period"):
+            r[f"origination_{cause}"] = int(w.get(f"origination_reason_{cause}", 0))
         r["forwarded_update_copies"] = int(w.get("flood_forwarded_copies", 0))
         r["retransmissions"] = int(w.get("flood_retransmissions", 0))
         r["duplicate_updates"] = int(w.get("flood_duplicates", 0))

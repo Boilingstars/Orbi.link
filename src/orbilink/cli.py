@@ -49,6 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
     experiment.add_argument("--jobs", type=int, default=1, help="parallel worker processes")
     experiment.add_argument("--out", default="results", help="results root")
     experiment.add_argument("--configs", default=None, help="configs directory (default: ./configs)")
+    experiment.add_argument("--reuse-from", default=None, help="import matching Exp3 B5/B6 runs from this results root")
     experiment.set_defaults(handler=_run_experiment)
 
     # Rebuild series tables from per-run outputs.
@@ -108,6 +109,7 @@ def _run_experiment(args) -> int:
         resume=args.resume,
         dry_run=args.dry_run,
         jobs=args.jobs,
+        reuse_from=args.reuse_from,
     )
     print(status["summary_line"])
     return 0 if status["failed"] == 0 else 1

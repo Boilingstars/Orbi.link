@@ -45,6 +45,7 @@ class OrbiLinkParams:
     avail_period_s: float | None = None
     expiry_factor: float = 3.0
     hop_limit: int | None = None
+    confirm_live_availability: bool = True
     threshold: dict = field(default_factory=lambda: {"kind": "fixed", "theta_s": 0.001})
 
 
@@ -67,7 +68,7 @@ class OrbiLinkProtocol(RoutingProtocol):
         super().__init__(view, method, flooding)
         self.table = EdgeLsdb()
         self.threshold = make_threshold(self.params.threshold, view)
-        if isinstance(self.threshold, DualAdaptiveThreshold):
+        if isinstance(self.threshold, (DualAdaptiveThreshold, ScaledForecastThreshold)):
             self.threshold._protocol = self
         self.avail_period_s = self.params.avail_period_s or self.params.period_s
         self.expiry_s = self.params.expiry_factor * max(self.params.period_s, self.avail_period_s)
@@ -84,6 +85,7 @@ class OrbiLinkProtocol(RoutingProtocol):
         view, forecast = self.view, self.view.forecast
         now = view.now()
         entries = []
+        causes = []
 
         for e in edges:
             st = self._own[e]
@@ -101,10 +103,16 @@ class OrbiLinkProtocol(RoutingProtocol):
                 st.value = 0.0
 
             # Availability: any change of da, a mismatch in a new interval, or the T_a confirmation.
-            send = da != st.da
-            send = send or (new_interval and (da != 0 or a == 1) and st.t_avail > -math.inf)
-            confirm_due = (a == 1 or da != 0) and now - st.t_avail >= self.avail_period_s
-            send = send or confirm_due
+            da_changed = da != st.da
+            interval_send = new_interval and (da != 0 or a == 1) and st.t_avail > -math.inf
+            if self.params.confirm_live_availability:
+                confirm_due = (a == 1 or da != 0) and now - st.t_avail >= self.avail_period_s
+            else:
+                confirm_due = da != 0 and now - st.t_avail >= self.avail_period_s
+
+            send = da_changed or interval_send or confirm_due
+            moved = False
+            stale = False
 
             # Weight residual against the last announced residual, strictly above theta.
             kind, value = self._weight_residual(e, a)
@@ -124,13 +132,28 @@ class OrbiLinkProtocol(RoutingProtocol):
                     remain = st.t_weight + period - now
                     if remain <= 0.0:
                         send = True
+                        stale = True
                     else:
                         view.set_timer(remain, (TIMER_WEIGHT, e))
 
                 if not send:
                     continue
 
+            if reason == "init":
+                cause = "init"
+            elif interval_send:
+                cause = "interval"
+            elif da_changed:
+                cause = "avail_change"
+            elif confirm_due:
+                cause = "avail_confirm"
+            elif moved:
+                cause = "threshold"
+            else:
+                cause = "period"
+
             entries.append(EdgeEntry(e, da, kind, interval, value))
+            causes.append(cause)
             st.da, st.t_avail = da, now
             st.weight_kind, st.value = kind, value
             if kind != WEIGHT_NONE:
@@ -146,7 +169,7 @@ class OrbiLinkProtocol(RoutingProtocol):
 
         if entries:
             msg = FloodMessage(MSG_ORBI, view.node, view.epoch, self.next_seq(), view.model_version, 0, now, tuple(entries))
-            view.count(f"origination_reason_{reason}")
+            view.count(f"origination_reason_{_primary_cause(causes)}")
             self.flooder.originate(msg, self.params.hop_limit)
 
     def on_control_message(self, msg: FloodMessage, in_edge: int) -> None:
@@ -385,6 +408,62 @@ class AdaptiveThreshold:
         pass
 
 
+class ScaledForecastThreshold:
+    """O3 Exp3: θ_e = clip(θ0 · w_pred / w_ref, 0, 3θ0). Fixed period, no residual-speed EMA."""
+
+    def __init__(self, theta0_s: float, w_ref_s: float, theta_max_s: float | None = None,
+                 period0_s: float | None = None, theta_min_s: float = 0.0) -> None:
+        if theta0_s < 0.0:
+            raise ConfigError("theta0_s must be >= 0")
+
+        if w_ref_s <= 0.0:
+            raise ConfigError("w_ref_s must be positive")
+
+        self.theta0_s = theta0_s
+        self.w_ref_s = w_ref_s
+        self.theta_min_s = theta_min_s
+        self.theta_max_s = 3.0 * theta0_s if theta_max_s is None else theta_max_s
+        self.period0_s = period0_s
+        self.theta: dict[int, float] = {}
+        self.period: dict[int, float] = {}
+        self._protocol = None
+
+    def start(self, protocol: OrbiLinkProtocol) -> None:
+        self._protocol = protocol
+        period = self.period0_s if self.period0_s is not None else protocol.params.period_s
+        for e in protocol.view.own_edges:
+            self.theta[e] = self._theta_of(e, protocol)
+            self.period[e] = period
+
+    def value(self, e: int) -> float:
+        if self._protocol is not None:
+            self.theta[e] = self._theta_of(e, self._protocol)
+
+        return self.theta.get(e, self.theta0_s)
+
+    def period_of(self, e: int) -> float:
+        if self.period0_s is not None:
+            return self.period0_s
+
+        protocol = self._protocol
+        return protocol.params.period_s if protocol is not None else 0.0
+
+    def observe(self, e: int, kind: int, value: float, now: float, new_interval: bool, recovered: bool = False) -> None:
+        if self._protocol is not None:
+            self.theta[e] = self._theta_of(e, self._protocol)
+
+    def on_timer(self, protocol: OrbiLinkProtocol) -> None:
+        pass
+
+    def _theta_of(self, e: int, protocol: OrbiLinkProtocol) -> float:
+        w_pred = protocol.view.forecast.weight(e)
+        if w_pred is None or w_pred <= 0.0:
+            return self.theta0_s
+
+        raw = self.theta0_s * w_pred / self.w_ref_s
+        return min(self.theta_max_s, max(self.theta_min_s, raw))
+
+
 class DualAdaptiveThreshold(AdaptiveThreshold):
     """O3: O2 threshold scaled by the forecast weight, plus a residual-speed period."""
 
@@ -477,6 +556,14 @@ class DualAdaptiveThreshold(AdaptiveThreshold):
         self.start(protocol)
 
 
+_CAUSE_ORDER = ("init", "interval", "avail_change", "avail_confirm", "threshold", "period")
+
+
+def _primary_cause(causes: list[str]) -> str:
+    rank = {name: i for i, name in enumerate(_CAUSE_ORDER)}
+    return min(causes, key=lambda name: rank.get(name, len(rank)))
+
+
 def make_threshold(spec: dict, view=None):
     spec = dict(spec)
     kind = spec.pop("kind", None)
@@ -486,7 +573,10 @@ def make_threshold(spec: dict, view=None):
     if kind == "adaptive":
         return AdaptiveThreshold(**spec)
 
+    if kind == "scaled":
+        return ScaledForecastThreshold(**spec)
+
     if kind == "dual":
         return DualAdaptiveThreshold(**spec)
 
-    raise ConfigError(f"threshold kind must be 'fixed', 'adaptive' or 'dual', got {kind!r}")
+    raise ConfigError(f"threshold kind must be 'fixed', 'adaptive', 'scaled' or 'dual', got {kind!r}")

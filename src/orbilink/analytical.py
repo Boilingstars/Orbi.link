@@ -145,6 +145,42 @@ def write_analytical_freeze(configs: Path, out_path: Path, *, queue_estimate: st
     return out_path
 
 
+EXP3_METHOD_IDS = ("B3", "B4", "B5", "B6", "O3")
+
+
+def write_exp3_freeze(configs: Path, out_path: Path, *, queue_estimate: str, profile: str) -> Path:
+    """Compact freeze of the five Exp3 methods; analytical modes stay available elsewhere."""
+    configs = Path(configs)
+    protocols = load_protocols(configs / "protocols.yaml")
+    base = yaml.safe_load((configs / "protocols.yaml").read_text(encoding="utf-8"))
+    missing = [mid for mid in EXP3_METHOD_IDS if mid not in base["methods"]]
+    if missing:
+        raise ConfigError(f"protocols.yaml is missing Exp3 methods {missing}")
+
+    for mid in EXP3_METHOD_IDS:
+        base["methods"][mid] = {**base["methods"][mid], "tuned": True}
+
+    base["frozen_metadata"] = {
+        "kind": "exp3_fixed",
+        "source_hash": source_hash(),
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "profile": profile,
+        "queue_estimate": queue_estimate,
+        "selection_rule": "pilot seeds 204-205 chose theta0=0.060 s and T_weight=120 s; "
+                          "B5/B6 taken from results/exp3_pre_b5b6; B3 matches B5 weight refresh",
+        "selection": {mid: {"candidate": mid, "status": "FIXED"} for mid in EXP3_METHOD_IDS},
+        "untuned_smoke": False,
+        "calibration_complete": True,
+        "partial": False,
+        "protocol_ids": list(EXP3_METHOD_IDS),
+        "base_methods": sorted(protocols.methods),
+    }
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(yaml.safe_dump(base, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return out_path
+
+
 def runtime_stats(sim, spec) -> dict:
     params = spec.method.params
     row = {

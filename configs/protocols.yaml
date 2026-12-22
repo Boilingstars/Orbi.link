@@ -21,8 +21,8 @@ methods:
   B3:
     protocol: link_state
     status: baseline
-    description: OSPF-like Link-State, event threshold on absolute weights plus refresh (same family as B3_threshold)
-    params: {refresh_s: 30.0, weight_threshold_s: 0.002, min_ls_interval_s: 0.5, max_age_s: 120.0}
+    description: OSPF-like Link-State matched to Exp3 B5 weight threshold and refresh
+    params: {refresh_s: 120.0, weight_threshold_s: 0.060, min_ls_interval_s: 0.5, max_age_s: 360.0}
   B3_threshold:
     protocol: link_state
     status: baseline
@@ -86,24 +86,18 @@ methods:
   O3:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, single hyperparameter set from Exp3 research_v5 (O3_economy at N=96)
+    description: Orbi.link Exp3, scaled forecast threshold, fixed 120 s weight period, no live-ISL confirm
     params:
-      period_s: 30.0
+      period_s: 120.0
       avail_period_s: 30.0
       expiry_factor: 3.0
+      confirm_live_availability: false
       threshold:
-        kind: dual
-        theta0_s: 0.010
-        alpha: 0.0
-        beta: 0.0
-        gamma: 0.0
-        theta_min_s: 0.0
-        theta_max_s: 0.03
-        feature_interval_s: 1.0
-        ema_tau_s: 5.0
-        period0_s: 30.0
+        kind: scaled
+        theta0_s: 0.060
         w_ref_s: 0.013374362527278517   # median forecast weight, N=96, clean RF, phase 0, model_version 1
-        period_min_s: 0.5
+        theta_max_s: 0.180
+        period0_s: 120.0
   B3_precise:
     protocol: link_state
     status: baseline
