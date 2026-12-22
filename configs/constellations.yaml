@@ -32,6 +32,11 @@ sizes:
     planes: 8
     sats_per_plane: 12
     phasing: 1
+  128:
+    planes: 8
+    sats_per_plane: 16
+    phasing: 1
+    note: "same 8-plane shell as N=96 with 16 sats/plane; 60 deg cutoff"
   256:
     planes: 16
     sats_per_plane: 16

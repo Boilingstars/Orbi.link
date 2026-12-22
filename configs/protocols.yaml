@@ -18,6 +18,11 @@ methods:
     status: baseline
     description: Distance-SPF, LSA availability and catalog length d~/c
     params: {refresh_s: 30.0, min_ls_interval_s: 0.5, max_age_s: 120.0}
+  B3:
+    protocol: link_state
+    status: baseline
+    description: OSPF-like Link-State, event threshold on absolute weights plus refresh (same family as B3_threshold)
+    params: {refresh_s: 30.0, weight_threshold_s: 0.002, min_ls_interval_s: 0.5, max_age_s: 120.0}
   B3_threshold:
     protocol: link_state
     status: baseline
@@ -37,7 +42,7 @@ methods:
     protocol: predictive_ls
     status: baseline
     description: Predictive Link-State, flooded unplanned availability and absolute weights
-    params: {weight_threshold_s: 0.002, weight_period_s: 5.0, weight_validity_s: 15.0, avail_refresh_s: 30.0}
+    params: {weight_threshold_s: 0.060, weight_period_s: 120.0, weight_validity_s: 360.0, avail_refresh_s: 30.0}
   B6:
     protocol: lofi
     status: baseline
@@ -81,21 +86,22 @@ methods:
   O3:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, adaptive threshold and period
+    description: Orbi.link, single hyperparameter set from Exp3 research_v5 (O3_economy at N=96)
     params:
-      period_s: 5.0
+      period_s: 30.0
+      avail_period_s: 30.0
       expiry_factor: 3.0
       threshold:
         kind: dual
-        theta0_s: 0.001
-        alpha: 1.0
-        beta: 1.0
-        gamma: 1.0
+        theta0_s: 0.010
+        alpha: 0.0
+        beta: 0.0
+        gamma: 0.0
         theta_min_s: 0.0
         theta_max_s: 0.03
         feature_interval_s: 1.0
         ema_tau_s: 5.0
-        period0_s: 5.0
+        period0_s: 30.0
         w_ref_s: 0.013374362527278517   # median forecast weight, N=96, clean RF, phase 0, model_version 1
         period_min_s: 0.5
   B3_precise:

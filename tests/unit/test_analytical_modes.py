@@ -76,9 +76,10 @@ def test_analytical_freeze_is_usable_without_exp6(tmp_path: Path):
     assert loaded.metadata["queue_estimate"] == "ema"
     campaign = Campaign("exp3", "research", tmp_path, CONFIGS, str(out), None, None, None, None, False, 1, dry_run=True)
     specs = campaign.plan()
-    assert len(specs) == 312
-    assert {spec.method.method_id for spec in specs} == set(comparison_methods())
-    assert all(spec.method.params.get("t_n_s") for spec in specs if spec.method.method_id != "B4")
+    assert len(specs) == 300
+    assert {spec.method.method_id for spec in specs} == {"B3", "B4", "B5", "B6", "O3"}
+    assert {spec.scenario.n for spec in specs} == {48, 96, 128}
+    assert all(spec.seed == 200 for spec in specs)
 
 
 def test_research_plan_counts_without_exp6(tmp_path: Path):
@@ -90,7 +91,7 @@ def test_research_plan_counts_without_exp6(tmp_path: Path):
         campaign = Campaign(name, "research", tmp_path, CONFIGS, protocols, None, None, None, None, False, 1, dry_run=True)
         counts[name] = len(campaign.plan())
 
-    assert counts == {"exp1": 80, "exp0": 21, "exp3": 312, "exp2": 128, "exp4": 144}
+    assert counts == {"exp1": 80, "exp0": 21, "exp3": 300, "exp2": 128, "exp4": 144}
 
 
 def test_research_queue_refuses_missing_choice(tmp_path: Path, capsys):
