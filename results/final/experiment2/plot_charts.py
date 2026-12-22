@@ -1,0 +1,217 @@
+"""Build Exp2 comparison charts from Orbi.link_hyperparameters_3seeds.csv.
+
+O2 is loaded from the CSV but never drawn. B5 is labelled OPSPF, O1 Orbi.link,
+O3 Adaptive Orbi.link. Five bar series: OPSPF baseline, then O1 and O3 at
+theta 30 ms and 60 ms.
+"""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+CSV_PATH = HERE / "Orbi.link_hyperparameters_3seeds.csv"
+OUT_TRAFFIC = HERE / "traffic_by_scenario.png"
+OUT_QUALITY = HERE / "quality_by_scenario.png"
+
+# X order requested for the first chart.
+SCENARIO_ORDER = ("BU0.3_N48", "H0.7_N48", "U0.3_N48", "RF3_N48")
+
+# Five series: gray OPSPF, two bluish Orbi.link, two brighter Adaptive Orbi.link.
+SERIES = (
+    {"method": "B5_P30", "label": "OPSPF", "color": "#8a8a8a"},
+    {"method": "O1_P30", "label": "Orbi.link, θ=30 ms", "color": "#9ec9e8"},
+    {"method": "O1_P60", "label": "Orbi.link, θ=60 ms", "color": "#5aa3d6"},
+    {"method": "O3_P30", "label": "Adaptive Orbi.link, θ=30 ms", "color": "#2f7fbf"},
+    {"method": "O3_P60", "label": "Adaptive Orbi.link, θ=60 ms", "color": "#0b4f8a"},
+)
+
+TRAFFIC_KEY = "control_traffic_bps_per_node_mean"
+BITS_TO_KBIT = 1000.0
+
+# Second chart uses the same five series as the traffic chart.
+QUALITY_SERIES = SERIES
+QUALITY_PANELS = (
+    {"mean": "pdr_mean", "sd": "pdr_sd", "ylabel": "PDR ↑ (%)", "scale": 100.0, "ylim": (0.0, 112.0)},
+    {"mean": "stretch_violation_eps0.1_mean", "sd": "stretch_violation_eps0.1_sd",
+     "ylabel": "Stretch violation ↓ (%)", "scale": 100.0, "ylim": (0.0, 100.0)},
+    {"mean": "delay_p95_ms_mean", "sd": "delay_p95_ms_sd", "ylabel": "Delay ↓ (ms)", "scale": 1.0, "ylim": (0.0, 2300.0)},
+)
+
+
+def load_rows(path: Path) -> list[dict]:
+    with path.open(encoding="utf-8-sig", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def scenario_label(row: dict) -> str:
+    series = row["series"]
+    rho = row["rho"]
+    if series == "bursty":
+        return f"Bursty\nρ={rho}"
+    if series == "hotspot":
+        return f"Hotspot\nρ={rho}"
+    if series == "uniform":
+        return f"Uniform\nρ={rho}"
+    if series == "rf_interference":
+        return f"RF\nρ={rho}, I/N={row['background_interference_ratio']}"
+    return row["scenario"]
+
+
+def index_rows(rows: list[dict]) -> dict[tuple[str, str], dict]:
+    return {(row["scenario"], row["method"]): row for row in rows}
+
+
+def change_pct(baseline: float, value: float) -> float:
+    if baseline <= 0.0:
+        return 0.0
+    return 100.0 * (value - baseline) / baseline
+
+
+def apply_style() -> None:
+    plt.rcParams.update({
+        "font.family": "serif",
+        "font.serif": ["STIXGeneral", "DejaVu Serif"],
+        "font.size": 15,
+        "axes.titlesize": 17,
+        "axes.labelsize": 15,
+        "xtick.labelsize": 14,
+        "ytick.labelsize": 14,
+        "legend.fontsize": 13,
+    })
+
+
+def satellite_count(by_key: dict) -> str:
+    n_sats = sorted({int(by_key[(scenario, "B5_P30")]["n"]) for scenario in SCENARIO_ORDER})
+    return str(n_sats[0]) if len(n_sats) == 1 else ", ".join(str(n) for n in n_sats)
+
+
+def plot_traffic(rows: list[dict], out_path: Path) -> Path:
+    apply_style()
+
+    by_key = index_rows(rows)
+    n_txt = satellite_count(by_key)
+    labels = [scenario_label(by_key[(scenario, "B5_P30")]) for scenario in SCENARIO_ORDER]
+    x = np.arange(len(SCENARIO_ORDER), dtype=float)
+    width = 0.15
+    offsets = (np.arange(len(SERIES)) - (len(SERIES) - 1) / 2.0) * width
+
+    fig, ax = plt.subplots(figsize=(11.4, 6.4))
+    ymax = 0.0
+    bars_by_series = []
+
+    for series, offset in zip(SERIES, offsets):
+        heights = []
+        for scenario in SCENARIO_ORDER:
+            value = float(by_key[(scenario, series["method"])][TRAFFIC_KEY]) / BITS_TO_KBIT
+            heights.append(value)
+            ymax = max(ymax, value)
+
+        bars = ax.bar(
+            x + offset,
+            heights,
+            width=width * 0.92,
+            color=series["color"],
+            label=series["label"],
+            zorder=3,
+        )
+        bars_by_series.append((series, bars, heights))
+
+    # Signed change vs OPSPF: a drop in traffic is negative.
+    baseline = [
+        float(by_key[(scenario, "B5_P30")][TRAFFIC_KEY]) / BITS_TO_KBIT
+        for scenario in SCENARIO_ORDER
+    ]
+    for series, bars, heights in bars_by_series:
+        if series["method"] == "B5_P30":
+            continue
+
+        for bar, value, base in zip(bars, heights, baseline):
+            pct = change_pct(base, value)
+            ax.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                bar.get_height() + 0.02 * ymax,
+                f"{pct:.0f}%",
+                ha="center",
+                va="bottom",
+                fontsize=12,
+                color="#1a1a1a",
+            )
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels)
+    ax.set_ylabel("Control traffic (kbit/s per satellite)")
+    ax.set_xlabel("Scenario")
+    ax.set_ylim(0.0, ymax * 1.20)
+    ax.yaxis.grid(True, linestyle="-", linewidth=0.8, color="#d0d0d0", alpha=0.35, zorder=0)
+    ax.set_axisbelow(True)
+    ax.legend(frameon=False, ncol=2, loc="upper right")
+    ax.set_title(f"Control traffic, {n_txt} satellites")
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+    return out_path
+
+
+def plot_quality(rows: list[dict], out_path: Path) -> Path:
+    apply_style()
+    by_key = index_rows(rows)
+    n_txt = satellite_count(by_key)
+    labels = [scenario_label(by_key[(scenario, "B5_P30")]) for scenario in SCENARIO_ORDER]
+    x = np.arange(len(SCENARIO_ORDER), dtype=float)
+    width = 0.15
+    offsets = (np.arange(len(QUALITY_SERIES)) - (len(QUALITY_SERIES) - 1) / 2.0) * width
+
+    fig, axes = plt.subplots(1, 3, figsize=(15.4, 6.0), sharex=True)
+    for ax, panel in zip(axes, QUALITY_PANELS):
+        for series, offset in zip(QUALITY_SERIES, offsets):
+            means = []
+            for scenario in SCENARIO_ORDER:
+                row = by_key[(scenario, series["method"])]
+                means.append(float(row[panel["mean"]]) * panel["scale"])
+
+            ax.bar(
+                x + offset,
+                means,
+                width=width * 0.92,
+                color=series["color"],
+                label=series["label"],
+                zorder=3,
+            )
+
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels)
+        ax.set_ylabel(panel["ylabel"])
+        ax.set_ylim(*panel["ylim"])
+        ax.yaxis.grid(True, linestyle="-", linewidth=0.8, color="#d0d0d0", alpha=0.35, zorder=0)
+        ax.set_axisbelow(True)
+
+    handles, labels_legend = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels_legend,
+        frameon=False,
+        ncol=5,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.02),
+        borderaxespad=0.0,
+    )
+    fig.suptitle(f"Delivery quality at lower control traffic, {n_txt} satellites", fontsize=17)
+    fig.tight_layout(rect=(0.0, 0.10, 1.0, 0.96))
+    fig.savefig(out_path, dpi=160, bbox_inches="tight", pad_inches=0.25)
+    plt.close(fig)
+    return out_path
+
+
+def main() -> None:
+    rows = load_rows(CSV_PATH)
+    print(plot_traffic(rows, OUT_TRAFFIC))
+    print(plot_quality(rows, OUT_QUALITY))
+
+
+if __name__ == "__main__":
+    main()
