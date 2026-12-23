@@ -21,9 +21,14 @@ OUT_RF_TRAFFIC = HERE / "traffic_by_rf.png"
 OUT_RF_QUALITY = HERE / "quality_by_rf.png"
 RF_ORDER = ("RF0_N48", "RF1_N48", "RF3_N48", "RF6_N48", "RF9_N48")
 
-# X order requested for the first chart. RF is the sweep mean without I/N=3.
-SCENARIO_ORDER = ("H0.7_N48", "RF_AVG_N48", "BU0.3_N48", "U0.3_N48")
-RF_AVG_LEVELS = ("RF0_N48", "RF1_N48", "RF6_N48", "RF9_N48")
+# Scenario charts average each traffic family over rho and RF over the k sweep.
+SCENARIO_ORDER = ("H_AVG_N48", "RF_AVG_N48", "BU_AVG_N48", "U_AVG_N48")
+RHO_LEVELS = {
+    "H_AVG_N48": ("H0.1_N48", "H0.3_N48", "H0.5_N48", "H0.7_N48", "H0.9_N48"),
+    "BU_AVG_N48": ("BU0.1_N48", "BU0.3_N48", "BU0.5_N48", "BU0.7_N48", "BU0.9_N48"),
+    "U_AVG_N48": ("U0.1_N48", "U0.3_N48", "U0.5_N48", "U0.7_N48", "U0.9_N48"),
+}
+RF_AVG_LEVELS = ("RF0_N48", "RF1_N48", "RF3_N48", "RF6_N48", "RF9_N48")
 
 # Five series: gray OPSPF, two bluish Orbi.link, two brighter Adaptive Orbi.link.
 SERIES = (
@@ -55,6 +60,12 @@ def load_rows(path: Path) -> list[dict]:
 def scenario_label(row: dict) -> str:
     series = row["series"]
     rho = row["rho"]
+    if row["scenario"] == "H_AVG_N48":
+        return "Hotspot"
+    if row["scenario"] == "BU_AVG_N48":
+        return "Bursty"
+    if row["scenario"] == "U_AVG_N48":
+        return "Uniform"
     if series == "bursty":
         return f"Bursty\nρ={rho}"
     if series == "hotspot":
@@ -63,7 +74,7 @@ def scenario_label(row: dict) -> str:
         return f"Uniform\nρ={rho}"
     if series == "rf_interference":
         if row["scenario"] == "RF_AVG_N48":
-            return f"RF\nρ={rho}"
+            return "RF"
         return f"RF\nρ={rho}, I/N={row['background_interference_ratio']}"
     return row["scenario"]
 
@@ -72,10 +83,11 @@ def index_rows(rows: list[dict]) -> dict[tuple[str, str], dict]:
     return {(row["scenario"], row["method"]): row for row in rows}
 
 
-def rf_average_row(by_key: dict, method: str) -> dict:
-    parts = [by_key[(scenario, method)] for scenario in RF_AVG_LEVELS]
+def average_row(by_key: dict, method: str, scenarios: tuple[str, ...], scenario_id: str) -> dict:
+    parts = [by_key[(scenario, method)] for scenario in scenarios]
     out = dict(parts[0])
-    out["scenario"] = "RF_AVG_N48"
+    out["scenario"] = scenario_id
+    out["rho"] = ""
     out["background_interference_ratio"] = ""
     for key in (TRAFFIC_KEY, "pdr_mean", "stretch_violation_eps0.1_mean", "delay_p95_ms_mean"):
         out[key] = str(sum(float(part[key]) for part in parts) / len(parts))
@@ -85,7 +97,9 @@ def rf_average_row(by_key: dict, method: str) -> dict:
 def chart_rows(rows: list[dict]) -> dict[tuple[str, str], dict]:
     by_key = index_rows(rows)
     for method in {series["method"] for series in SERIES}:
-        by_key[("RF_AVG_N48", method)] = rf_average_row(by_key, method)
+        by_key[("RF_AVG_N48", method)] = average_row(by_key, method, RF_AVG_LEVELS, "RF_AVG_N48")
+        for scenario_id, levels in RHO_LEVELS.items():
+            by_key[(scenario_id, method)] = average_row(by_key, method, levels, scenario_id)
     return by_key
 
 

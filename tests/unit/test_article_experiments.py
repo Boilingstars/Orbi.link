@@ -51,16 +51,23 @@ def test_exp1_research_plan_has_132_threshold_points(tmp_path: Path):
     assert {spec.timing.measure_s for spec in specs} == {180.0}
 
 
-def test_exp2_research_plan_has_216_points_at_180s(tmp_path: Path):
+def test_exp2_research_plan_has_540_points_at_180s(tmp_path: Path):
     campaign = Campaign("exp2", "research", tmp_path, CONFIGS, None, None, None, None, None, False, 1, dry_run=True)
     specs = campaign.plan()
-    assert len(specs) == 216
+    assert len(specs) == 540
     assert {spec.seed for spec in specs} == {204, 206, 207}
     assert {spec.timing.measure_s for spec in specs} == {180.0}
+    assert {spec.scenario.n for spec in specs} == {48}
+    assert {spec.scenario.level for spec in specs} == {
+        "U0.1", "U0.3", "U0.5", "U0.7", "U0.9",
+        "H0.1", "H0.3", "H0.5", "H0.7", "H0.9",
+        "BU0.1", "BU0.3", "BU0.5", "BU0.7", "BU0.9",
+        "RF0", "RF1", "RF3", "RF6", "RF9",
+    }
     assert not any(spec.method.method_id.startswith("O2") for spec in specs)
     assert any(spec.method.method_id == "B5_P60" for spec in specs)
     b5 = Campaign("exp2", "research", tmp_path, CONFIGS, None, None, None, ["B5_P60"], None, False, 1, dry_run=True)
-    assert len(b5.plan()) == 24
+    assert len(b5.plan()) == 60
     params = b5.plan()[0].method.params
     assert params["weight_threshold_s"] == 0.060
     assert params["weight_period_s"] == 30.0
