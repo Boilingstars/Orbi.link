@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # One experiment campaign.
     experiment = sub.add_parser("experiment", help="run an experiment campaign")
-    experiment.add_argument("--name", required=True, help="exp0, exp1, exp7-pilot, exp6, exp3, exp2, exp7-final, exp4, sensitivity")
+    experiment.add_argument("--name", required=True, help="exp0, exp0_scale_threshold, exp1, exp7-pilot, exp6, exp3, exp2, exp7-final, exp4, sensitivity")
     experiment.add_argument("--profile", choices=("smoke", "research", "full"), default="smoke")
     experiment.add_argument("--seed", type=int, action="append", help="restrict to these seeds")
     experiment.add_argument("--n", type=int, action="append", help="restrict to these sizes")
@@ -75,6 +75,12 @@ def build_parser() -> argparse.ArgumentParser:
     pilot.add_argument("--out", default="results/pilot_v2")
     pilot.add_argument("--configs", default=None)
     pilot.set_defaults(handler=_run_pilot)
+
+    # Import the already measured historical Exp2 series; does not rerun simulations.
+    import_exp2 = sub.add_parser("import-exp2", help="import legacy Exp2 measurements")
+    import_exp2.add_argument("--legacy", default="legacy", help="legacy archive root")
+    import_exp2.add_argument("--out", default="results/final/experiment2", help="export directory")
+    import_exp2.set_defaults(handler=_run_import_exp2)
 
     return parser
 
@@ -166,7 +172,7 @@ def _run_queue(args) -> int:
     else:
         print(f"validate {args.profile}: plan only, results are not written")
 
-    names = ("exp1", "exp0", "exp3", "exp2", "exp4")
+    names = ("exp0",)
     protocols = args.protocols
     from orbilink.analytical import write_analytical_freeze
     from orbilink.config import load_sim
@@ -206,6 +212,14 @@ def _run_queue(args) -> int:
             return 1
 
     return 0 if failed == 0 else 1
+
+
+def _run_import_exp2(args) -> int:
+    from orbilink.experiments import import_exp2_legacy
+
+    status = import_exp2_legacy(Path(args.legacy), Path(args.out))
+    print(status["summary_line"])
+    return 0 if status["failed"] == 0 else 1
 
 
 def _run_summarize(args) -> int:

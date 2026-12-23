@@ -1,0 +1,75 @@
+"""Article numbering: screening moved to Exp0, threshold sweep Exp1, parameter choice Exp2."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from orbilink.analytical import write_exp3_freeze
+from orbilink.experiments import Campaign, import_exp2_legacy
+from orbilink.config import ConfigError
+
+from conftest import CONFIGS
+
+import pytest
+
+
+def test_exp0_is_the_old_screening_plan(tmp_path: Path):
+    campaign = Campaign("exp0", "research", tmp_path, CONFIGS, None, None, None, None, None, False, 1, dry_run=True)
+    specs = campaign.plan()
+    assert len(specs) == 80
+    assert {spec.seed for spec in specs} == {0}
+
+
+def test_exp1_research_plan_has_132_threshold_points(tmp_path: Path):
+    freeze = tmp_path / "frozen_protocols.yaml"
+    write_exp3_freeze(CONFIGS, freeze, queue_estimate="ema", profile="research")
+    campaign = Campaign("exp1", "research", tmp_path, CONFIGS, str(freeze), None, None, None, None, False, 1, dry_run=True)
+    specs = campaign.plan()
+    assert len(specs) == 132
+    assert {spec.scenario.n for spec in specs} == {48, 64, 96, 128}
+    assert {spec.scenario.level for spec in specs} == {"H0.7"}
+    assert {spec.scenario.rho for spec in specs} == {0.7}
+    assert {spec.seed for spec in specs} == {200, 201, 202}
+    by_n = {}
+    for spec in specs:
+        by_n.setdefault(spec.scenario.n, set()).add(spec.method.method_id)
+    assert by_n[48] == {f"B5_th{ms:03d}" for ms in (10, 30, 60, 90, 120)} | {f"O3_th{ms:03d}" for ms in (10, 30, 60, 90, 120)}
+    assert by_n[64] == by_n[48]
+    assert "B5_th150" in by_n[96] and "B5_th180" not in by_n[96]
+    assert "B5_th150" in by_n[128] and "B5_th180" not in by_n[128]
+    assert 256 not in by_n
+    b5 = next(spec for spec in specs if spec.method.method_id == "B5_th060")
+    o3 = next(spec for spec in specs if spec.method.method_id == "O3_th060")
+    assert b5.method.params["weight_period_s"] == 120.0
+    assert b5.method.params["weight_validity_s"] == 360.0
+    assert b5.method.params["avail_refresh_s"] == 30.0
+    assert o3.method.params["period_s"] == 120.0
+    assert o3.method.params["avail_period_s"] == 30.0
+    assert o3.method.params["confirm_live_availability"] is False
+    assert o3.method.params["threshold"]["kind"] == "scaled"
+    assert o3.method.params["threshold"]["theta_max_s"] == pytest.approx(0.180)
+    assert {spec.timing.measure_s for spec in specs} == {180.0}
+
+
+def test_exp2_research_plan_has_216_points_at_180s(tmp_path: Path):
+    campaign = Campaign("exp2", "research", tmp_path, CONFIGS, None, None, None, None, None, False, 1, dry_run=True)
+    specs = campaign.plan()
+    assert len(specs) == 216
+    assert {spec.seed for spec in specs} == {204, 206, 207}
+    assert {spec.timing.measure_s for spec in specs} == {180.0}
+    assert not any(spec.method.method_id.startswith("O2") for spec in specs)
+    assert any(spec.method.method_id == "B5_P60" for spec in specs)
+    b5 = Campaign("exp2", "research", tmp_path, CONFIGS, None, None, None, ["B5_P60"], None, False, 1, dry_run=True)
+    assert len(b5.plan()) == 24
+    params = b5.plan()[0].method.params
+    assert params["weight_threshold_s"] == 0.060
+    assert params["weight_period_s"] == 30.0
+
+
+def test_import_exp2_legacy_writes_96_and_32(tmp_path: Path):
+    status = import_exp2_legacy(Path("legacy"), tmp_path)
+    assert status["failed"] == 0
+    raw = (tmp_path / "raw_imported.csv").read_text(encoding="utf-8").splitlines()
+    agg = (tmp_path / "aggregate_imported.csv").read_text(encoding="utf-8").splitlines()
+    assert len(raw) == 97
+    assert len(agg) == 33

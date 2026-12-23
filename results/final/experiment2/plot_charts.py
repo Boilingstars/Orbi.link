@@ -14,16 +14,20 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-CSV_PATH = HERE / "Orbi.link_hyperparameters_3seeds.csv"
+CSV_PATH = HERE / "aggregate.csv"
 OUT_TRAFFIC = HERE / "traffic_by_scenario.png"
 OUT_QUALITY = HERE / "quality_by_scenario.png"
+OUT_RF_TRAFFIC = HERE / "traffic_by_rf.png"
+OUT_RF_QUALITY = HERE / "quality_by_rf.png"
+RF_ORDER = ("RF0_N48", "RF1_N48", "RF3_N48", "RF6_N48", "RF9_N48")
 
-# X order requested for the first chart.
-SCENARIO_ORDER = ("BU0.3_N48", "H0.7_N48", "U0.3_N48", "RF3_N48")
+# X order requested for the first chart. RF is the sweep mean without I/N=3.
+SCENARIO_ORDER = ("H0.7_N48", "RF_AVG_N48", "BU0.3_N48", "U0.3_N48")
+RF_AVG_LEVELS = ("RF0_N48", "RF1_N48", "RF6_N48", "RF9_N48")
 
 # Five series: gray OPSPF, two bluish Orbi.link, two brighter Adaptive Orbi.link.
 SERIES = (
-    {"method": "B5_P30", "label": "OPSPF", "color": "#8a8a8a"},
+    {"method": "B5_P60", "label": "OPSPF-like", "color": "#8a8a8a"},
     {"method": "O1_P30", "label": "Orbi.link, θ=30 ms", "color": "#9ec9e8"},
     {"method": "O1_P60", "label": "Orbi.link, θ=60 ms", "color": "#5aa3d6"},
     {"method": "O3_P30", "label": "Adaptive Orbi.link, θ=30 ms", "color": "#2f7fbf"},
@@ -58,12 +62,31 @@ def scenario_label(row: dict) -> str:
     if series == "uniform":
         return f"Uniform\nρ={rho}"
     if series == "rf_interference":
+        if row["scenario"] == "RF_AVG_N48":
+            return f"RF\nρ={rho}"
         return f"RF\nρ={rho}, I/N={row['background_interference_ratio']}"
     return row["scenario"]
 
 
 def index_rows(rows: list[dict]) -> dict[tuple[str, str], dict]:
     return {(row["scenario"], row["method"]): row for row in rows}
+
+
+def rf_average_row(by_key: dict, method: str) -> dict:
+    parts = [by_key[(scenario, method)] for scenario in RF_AVG_LEVELS]
+    out = dict(parts[0])
+    out["scenario"] = "RF_AVG_N48"
+    out["background_interference_ratio"] = ""
+    for key in (TRAFFIC_KEY, "pdr_mean", "stretch_violation_eps0.1_mean", "delay_p95_ms_mean"):
+        out[key] = str(sum(float(part[key]) for part in parts) / len(parts))
+    return out
+
+
+def chart_rows(rows: list[dict]) -> dict[tuple[str, str], dict]:
+    by_key = index_rows(rows)
+    for method in {series["method"] for series in SERIES}:
+        by_key[("RF_AVG_N48", method)] = rf_average_row(by_key, method)
+    return by_key
 
 
 def change_pct(baseline: float, value: float) -> float:
@@ -86,16 +109,16 @@ def apply_style() -> None:
 
 
 def satellite_count(by_key: dict) -> str:
-    n_sats = sorted({int(by_key[(scenario, "B5_P30")]["n"]) for scenario in SCENARIO_ORDER})
+    n_sats = sorted({int(row["n"]) for (scenario, method), row in by_key.items() if method == "B5_P60"})
     return str(n_sats[0]) if len(n_sats) == 1 else ", ".join(str(n) for n in n_sats)
 
 
 def plot_traffic(rows: list[dict], out_path: Path) -> Path:
     apply_style()
 
-    by_key = index_rows(rows)
+    by_key = chart_rows(rows)
     n_txt = satellite_count(by_key)
-    labels = [scenario_label(by_key[(scenario, "B5_P30")]) for scenario in SCENARIO_ORDER]
+    labels = [scenario_label(by_key[(scenario, "B5_P60")]) for scenario in SCENARIO_ORDER]
     x = np.arange(len(SCENARIO_ORDER), dtype=float)
     width = 0.15
     offsets = (np.arange(len(SERIES)) - (len(SERIES) - 1) / 2.0) * width
@@ -123,11 +146,11 @@ def plot_traffic(rows: list[dict], out_path: Path) -> Path:
 
     # Signed change vs OPSPF: a drop in traffic is negative.
     baseline = [
-        float(by_key[(scenario, "B5_P30")][TRAFFIC_KEY]) / BITS_TO_KBIT
+        float(by_key[(scenario, "B5_P60")][TRAFFIC_KEY]) / BITS_TO_KBIT
         for scenario in SCENARIO_ORDER
     ]
     for series, bars, heights in bars_by_series:
-        if series["method"] == "B5_P30":
+        if series["method"] == "B5_P60":
             continue
 
         for bar, value, base in zip(bars, heights, baseline):
@@ -159,9 +182,9 @@ def plot_traffic(rows: list[dict], out_path: Path) -> Path:
 
 def plot_quality(rows: list[dict], out_path: Path) -> Path:
     apply_style()
-    by_key = index_rows(rows)
+    by_key = chart_rows(rows)
     n_txt = satellite_count(by_key)
-    labels = [scenario_label(by_key[(scenario, "B5_P30")]) for scenario in SCENARIO_ORDER]
+    labels = [scenario_label(by_key[(scenario, "B5_P60")]) for scenario in SCENARIO_ORDER]
     x = np.arange(len(SCENARIO_ORDER), dtype=float)
     width = 0.15
     offsets = (np.arange(len(QUALITY_SERIES)) - (len(QUALITY_SERIES) - 1) / 2.0) * width
@@ -207,10 +230,97 @@ def plot_quality(rows: list[dict], out_path: Path) -> Path:
     return out_path
 
 
+def rf_label(row: dict) -> str:
+    return f"I/N={row['background_interference_ratio']}"
+
+
+def plot_rf_traffic(rows: list[dict], out_path: Path) -> Path:
+    apply_style()
+    by_key = index_rows(rows)
+    n_txt = str(int(by_key[(RF_ORDER[0], "B5_P60")]["n"]))
+    labels = [rf_label(by_key[(scenario, "B5_P60")]) for scenario in RF_ORDER]
+    x = np.arange(len(RF_ORDER), dtype=float)
+    width = 0.15
+    offsets = (np.arange(len(SERIES)) - (len(SERIES) - 1) / 2.0) * width
+
+    fig, ax = plt.subplots(figsize=(11.4, 6.4))
+    ymax = 0.0
+    bars_by_series = []
+    for series, offset in zip(SERIES, offsets):
+        heights = []
+        for scenario in RF_ORDER:
+            value = float(by_key[(scenario, series["method"])][TRAFFIC_KEY]) / BITS_TO_KBIT
+            heights.append(value)
+            ymax = max(ymax, value)
+        bars = ax.bar(x + offset, heights, width=width * 0.92, color=series["color"], label=series["label"], zorder=3)
+        bars_by_series.append((series, bars, heights))
+
+    baseline = [float(by_key[(scenario, "B5_P60")][TRAFFIC_KEY]) / BITS_TO_KBIT for scenario in RF_ORDER]
+    for series, bars, heights in bars_by_series:
+        if series["method"] == "B5_P60":
+            continue
+        for bar, value, base in zip(bars, heights, baseline):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                bar.get_height() + 0.02 * ymax,
+                f"{change_pct(base, value):.0f}%",
+                ha="center",
+                va="bottom",
+                fontsize=12,
+                color="#1a1a1a",
+            )
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels)
+    ax.set_ylabel("Control traffic (kbit/s per satellite)")
+    ax.set_xlabel("Background interference, ρ=0.7")
+    ax.set_ylim(0.0, ymax * 1.20)
+    ax.yaxis.grid(True, linestyle="-", linewidth=0.8, color="#d0d0d0", alpha=0.35, zorder=0)
+    ax.set_axisbelow(True)
+    ax.legend(frameon=False, ncol=2, loc="upper right")
+    ax.set_title(f"Control traffic under RF interference, {n_txt} satellites")
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+    return out_path
+
+
+def plot_rf_quality(rows: list[dict], out_path: Path) -> Path:
+    apply_style()
+    by_key = index_rows(rows)
+    n_txt = str(int(by_key[(RF_ORDER[0], "B5_P60")]["n"]))
+    labels = [rf_label(by_key[(scenario, "B5_P60")]) for scenario in RF_ORDER]
+    x = np.arange(len(RF_ORDER), dtype=float)
+    width = 0.15
+    offsets = (np.arange(len(QUALITY_SERIES)) - (len(QUALITY_SERIES) - 1) / 2.0) * width
+
+    fig, axes = plt.subplots(1, 3, figsize=(15.4, 6.0), sharex=True)
+    for ax, panel in zip(axes, QUALITY_PANELS):
+        for series, offset in zip(QUALITY_SERIES, offsets):
+            means = [float(by_key[(scenario, series["method"])][panel["mean"]]) * panel["scale"] for scenario in RF_ORDER]
+            ax.bar(x + offset, means, width=width * 0.92, color=series["color"], label=series["label"], zorder=3)
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels)
+        ax.set_ylabel(panel["ylabel"])
+        ax.set_ylim(*panel["ylim"])
+        ax.yaxis.grid(True, linestyle="-", linewidth=0.8, color="#d0d0d0", alpha=0.35, zorder=0)
+        ax.set_axisbelow(True)
+
+    handles, labels_legend = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels_legend, frameon=False, ncol=5, loc="lower center", bbox_to_anchor=(0.5, 0.02), borderaxespad=0.0)
+    fig.suptitle(f"Delivery quality under RF interference, {n_txt} satellites", fontsize=17)
+    fig.tight_layout(rect=(0.0, 0.10, 1.0, 0.96))
+    fig.savefig(out_path, dpi=160, bbox_inches="tight", pad_inches=0.25)
+    plt.close(fig)
+    return out_path
+
+
 def main() -> None:
     rows = load_rows(CSV_PATH)
     print(plot_traffic(rows, OUT_TRAFFIC))
     print(plot_quality(rows, OUT_QUALITY))
+    print(plot_rf_traffic(rows, OUT_RF_TRAFFIC))
+    print(plot_rf_quality(rows, OUT_RF_QUALITY))
 
 
 if __name__ == "__main__":

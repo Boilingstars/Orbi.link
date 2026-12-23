@@ -1,0 +1,4 @@
+scenario,method,seed,n,pdr,stretch_violation_eps0.1,delay_p95_ms,control_traffic_bps_per_node,lost_loop_share,t_n_s,t_e_mean_s,wall_clock_s
+RF3_N48,O3_P60,204,48,0.703781,0.205078,1902.58,13866.7,0.00609508,30,30,43.047
+RF3_N48,O3_P60,206,48,0.703081,0.200521,1909.9,12788.5,0.00734875,30,30,42.4894
+RF3_N48,O3_P60,207,48,0.701198,0.160807,1909.98,11704.7,0.00671398,30,30,41.0126

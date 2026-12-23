@@ -1,0 +1,30 @@
+{
+  "tape_hash": "c40e6d76c2160e44",
+  "scenario_id": "RF9_N48",
+  "seed": 206,
+  "traffic": {
+    "seed": 206,
+    "n": 48,
+    "lambda_node_pkt_s": 405.39733313897034,
+    "gen_end_s": 90.0,
+    "burst_multiplier": 1.0,
+    "burst_period_s": 10.0,
+    "profile": "uniform",
+    "hotspot_fraction": 0.5,
+    "hotspots": [],
+    "chunk_s": 10.0,
+    "fragment": 0
+  },
+  "expected_packets": 1751316.4791603521,
+  "isl_failure_intervals": 0,
+  "sat_failure_intervals": 0,
+  "interference_episodes": 0,
+  "lambda_node_pkt_s": 405.39733313897034,
+  "offered_load_bps": 222300438.4214207,
+  "rho": 0.7,
+  "reference_sum_capacity_bps": 1357001156.5238698,
+  "reference_mean_hops": 4.273049645390071,
+  "packet_bits": 11424,
+  "gen_end_s": 90.0,
+  "t_end_s": 95.0
+}

@@ -98,6 +98,57 @@ methods:
         w_ref_s: 0.013374362527278517   # median forecast weight, N=96, clean RF, phase 0, model_version 1
         theta_max_s: 0.180
         period0_s: 120.0
+  O3_legacy:
+    protocol: orbilink
+    status: proposed
+    description: Exp0 control; Exp3 Adaptive Orbi.link with the fixed RF reference weight
+    params:
+      period_s: 120.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      confirm_live_availability: false
+      threshold:
+        kind: scaled
+        theta0_s: 0.060
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.180
+        period0_s: 120.0
+  O3_norm_a0:
+    protocol: orbilink
+    status: proposed
+    description: Exp0 Adaptive Orbi.link with N-specific nominal reference weight, alpha=0
+    params:
+      period_s: 120.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      confirm_live_availability: false
+      scale_alpha: 0.0
+      scale_n_ref: 96
+      w_ref_mode: nominal_median
+      threshold:
+        kind: scaled
+        theta0_s: 0.060
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.180
+        period0_s: 120.0
+  O3_norm_a05:
+    protocol: orbilink
+    status: proposed
+    description: Exp0 Adaptive Orbi.link with N-specific nominal reference weight, alpha=0.5
+    params:
+      period_s: 120.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      confirm_live_availability: false
+      scale_alpha: 0.5
+      scale_n_ref: 96
+      w_ref_mode: nominal_median
+      threshold:
+        kind: scaled
+        theta0_s: 0.060
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.180
+        period0_s: 120.0
   B3_precise:
     protocol: link_state
     status: baseline
@@ -143,3 +194,43 @@ methods:
     status: proposed
     description: O3 analytical economy mode; parameters are resolved from N
     params: {analytical_family: O3, analytical_mode: economy}
+  B5_P30:
+    protocol: predictive_ls
+    status: baseline
+    description: Historical Exp2 B5 profile P30; T = 15 s at N=48
+    params: {weight_threshold_s: 0.030, weight_period_s: 15.0, weight_validity_s: 45.0, avail_refresh_s: 15.0}
+  B5_P60:
+    protocol: predictive_ls
+    status: baseline
+    description: Exp2 B5 matched to O3_P60; theta 60 ms, Tref 60 s, T = 30 s at N=48
+    params: {weight_threshold_s: 0.060, weight_period_s: 30.0, weight_validity_s: 90.0, avail_refresh_s: 30.0}
+  O1_P10:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Orbi.link profile P10
+    params: {period_s: 7.5, avail_period_s: 7.5, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.010}}
+  O1_P30:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Orbi.link profile P30
+    params: {period_s: 15.0, avail_period_s: 15.0, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.030}}
+  O1_P60:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Orbi.link profile P60
+    params: {period_s: 30.0, avail_period_s: 30.0, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.060}}
+  O3_P10:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Adaptive Orbi.link P10; not equivalent to current scaled O3
+    params: {period_s: 7.5, avail_period_s: 7.5, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.010, w_ref_s: 0.013374362527278517, theta_max_s: 0.030, period0_s: 7.5}}
+  O3_P30:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Adaptive Orbi.link P30; not equivalent to current scaled O3
+    params: {period_s: 15.0, avail_period_s: 15.0, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.030, w_ref_s: 0.013374362527278517, theta_max_s: 0.090, period0_s: 15.0}}
+  O3_P60:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Adaptive Orbi.link P60; not equivalent to current scaled O3
+    params: {period_s: 30.0, avail_period_s: 30.0, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.060, w_ref_s: 0.013374362527278517, theta_max_s: 0.180, period0_s: 30.0}}

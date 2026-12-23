@@ -435,33 +435,16 @@ class Campaign:
         method_list = methods if methods is not None else self.methods()
 
         # Scenario-major order keeps the per-process world and tape caches warm.
-        specs = [
-            RunSpec(self.name, self.profile, sc, self._resolved(m, sc.n), seed, self.timing, phase)
-            for sc in scenario_list
-            for seed in seed_list
-            for m in method_list
-        ]
-        if self.name == "exp2" and self.profile == "research" and not (methods or self.filters["methods"]):
-            extra_ids = ("B3_precise", "B3_economy", "B5_precise", "B5_economy")
-            extra = [self.ctx.protocols.method(mid) for mid in extra_ids if mid in self.ctx.protocols.methods]
-            specs.extend(
-                RunSpec(self.name, self.profile, sc, self._resolved(m, sc.n), seed, self.timing, phase)
-                for sc in scenario_list if sc.level == "rho0.3" or sc.id.startswith("rho0.3")
-                for seed in seed_list
-                for m in extra
-            )
-
+        specs = []
+        for sc in scenario_list:
+            methods_n = self._expand_sweep(method_list, sc.n) if methods is None else method_list
+            for seed in seed_list:
+                for m in methods_n:
+                    specs.append(RunSpec(self.name, self.profile, sc, self._resolved(m, sc.n), seed, self.timing, phase))
         specs = self._expand_research(specs)
-        if self.name == "exp0" and self.profile == "research":
-            orbit = replace(self.timing, measure_s=None, measure_orbits=1.0, phase_windows=None)
-            specs.extend(
-                RunSpec(self.name, self.profile, sc, self._resolved(m, sc.n), seed, orbit, "orbit")
-                for sc in scenario_list
-                for seed in seed_list
-                for m in method_list
-            )
-
-        return self._order_exp3(specs)
+        specs = self._drop_scale_aliases(specs)
+        specs = self._order_exp3(specs)
+        return self._order_scale_threshold(specs)
 
     def _order_exp3(self, specs: list[RunSpec]) -> list[RunSpec]:
         if self.name != "exp3" or self.profile != "research":
@@ -480,10 +463,33 @@ class Campaign:
 
     def _resolved(self, method: MethodConfig, n: int) -> MethodConfig:
         path = self.configs / "analytical.yaml"
-        if not method.params.get("analytical_mode"):
+        if method.params.get("analytical_mode"):
+            method = resolve_method(method, n, load_analytical(path))
+
+        if method.params.get("w_ref_mode") != "nominal_median":
             return method
 
-        return resolve_method(method, n, load_analytical(path))
+        return resolve_scale_threshold(method, n, self.ctx)
+
+    def _drop_scale_aliases(self, specs: list[RunSpec]) -> list[RunSpec]:
+        if self.name != "exp0_scale_threshold":
+            return specs
+
+        # At N=96, alpha=0 and alpha=0.5 are the same formula.
+        return [spec for spec in specs if not (spec.method.method_id == "O3_norm_a05" and spec.scenario.n == 96)]
+
+    def _order_scale_threshold(self, specs: list[RunSpec]) -> list[RunSpec]:
+        if self.name != "exp0_scale_threshold":
+            return specs
+
+        seed_rank = {200: 0, 201: 1, 202: 2}
+        n_rank = {128: 0, 96: 1, 48: 2}
+        method_rank = {"O3_legacy": 0, "O3_norm_a0": 1, "O3_norm_a05": 2, "B5": 3}
+        return sorted(specs, key=lambda spec: (
+            seed_rank.get(spec.seed, 9),
+            n_rank.get(spec.scenario.n, 9),
+            method_rank.get(spec.method.method_id, 9),
+        ))
 
     def scenarios(self) -> list[ScenarioConfig]:
         f = self.filters
@@ -533,7 +539,7 @@ class Campaign:
         f = self.filters
         out = []
         for method_id in self.exp.methods:
-            if f["methods"] and method_id not in f["methods"]:
+            if f["methods"] and method_id not in f["methods"] and not self.exp.sweep:
                 continue
 
             method = self.ctx.protocols.method(method_id)
@@ -544,9 +550,74 @@ class Campaign:
 
         return out
 
+    def _expand_sweep(self, methods: list[MethodConfig], n: int) -> list[MethodConfig]:
+        sweep = self.exp.sweep
+        if not sweep:
+            return methods
+
+        if self.profile == "smoke":
+            thresholds = list(sweep.get("smoke_thresholds_s") or [])
+        else:
+            by_n = sweep.get("thresholds_by_n") or {}
+            thresholds = list(by_n.get(n) or by_n.get(str(n)) or sweep.get("thresholds_s") or [])
+
+        if not thresholds:
+            raise ConfigError(f"{self.name}: no sweep thresholds for N={n}")
+
+        period = float(sweep["period_s"])
+        avail = float(sweep.get("avail_period_s", 30.0))
+        w_ref = 0.013374362527278517
+        expanded = []
+        f = self.filters
+        for method in methods:
+            for theta in thresholds:
+                tag = f"th{int(round(float(theta) * 1000)):03d}"
+                method_id = f"{method.method_id}_{tag}"
+                if f["methods"] and method.method_id not in f["methods"] and method_id not in f["methods"]:
+                    continue
+
+                if method.protocol == "predictive_ls":
+                    params = {
+                        "weight_threshold_s": float(theta),
+                        "weight_period_s": period,
+                        "weight_validity_s": 3.0 * period,
+                        "avail_refresh_s": avail,
+                        "theta_ref_s": float(theta),
+                        "t_n_s": period,
+                    }
+                elif method.protocol == "orbilink":
+                    params = {
+                        "period_s": period,
+                        "avail_period_s": avail,
+                        "expiry_factor": 3.0,
+                        "confirm_live_availability": False,
+                        "theta_ref_s": float(theta),
+                        "t_n_s": period,
+                        "threshold": {
+                            "kind": "scaled",
+                            "theta0_s": float(theta),
+                            "theta_min_s": 0.0,
+                            "theta_max_s": 3.0 * float(theta),
+                            "w_ref_s": w_ref,
+                            "period0_s": period,
+                        },
+                    }
+                else:
+                    raise ConfigError(f"{self.name}: sweep supports B5/O3 only, got {method.method_id}")
+
+                expanded.append(replace(method, method_id=method_id, params=params, tuned=True))
+
+        return expanded
+
     def run(self) -> dict:
         if self.exp.search:
             return HyperparameterSearch(self).run()
+
+        if self.exp.historical:
+            raise ConfigError(
+                f"{self.name} is a historical series ({self.exp.legacy.get('o3_revision', 'legacy')} O3); "
+                "import legacy results instead of rerunning"
+            )
 
         specs = self.plan()
         self._write_manifest(specs)
@@ -558,11 +629,16 @@ class Campaign:
         if self.reuse_from:
             combine_exp3_results(self.out_root, self.reuse_from, self.profile)
 
+        if self.name == "exp0_scale_threshold":
+            write_scale_threshold_outputs(self.dir, self.ctx)
+
         return self._finish(results, info)
 
     def dry_run(self) -> dict:
         specs = HyperparameterSearch(self).planned_specs() if self.exp.search else self.plan()
         manifest = self._write_manifest(specs, dry_run=True)
+        if self.name == "exp0_scale_threshold":
+            write_scale_threshold_outputs(self.dir, self.ctx, specs=specs)
         est = manifest["estimate"]
         line = (f"{self.name} {self.profile} dry-run: {len(specs)} runs, est. {est['cpu_hours']:.2f} CPU-h "
                 f"({est['wall_hours_at_jobs']:.2f} h at --jobs {self.jobs}), peak ~{est['peak_memory_gb']:.2f} GB per worker -> {self.dir / 'manifest.json'}")
@@ -1733,6 +1809,158 @@ class HyperparameterSearch:
         return lines
 
 
+def nominal_reference_weight(ctx: Context, n: int) -> dict:
+    scenario = ScenarioConfig(id=f"ref_N{n}", n=n, radio="nominal", rho=0.7, burst_multiplier=3.0)
+    world = ctx.world(scenario)
+    data_bits = data_packet_bits(ctx.sim.payload_bytes, ctx.sim.framing_profile)
+    forecast = Forecast(world.graph, world.catalog, world.radio, ctx.sim.orbit_step_s, data_bits, world.radio.cfg.processing_delay_s)
+    forecast.advance(0.0)
+    weights = [w for available, w in zip(forecast.available, forecast.weights)
+               if available and w is not None and math.isfinite(w) and w > 0.0]
+    if not weights:
+        raise ConfigError(f"no valid forecast ISL weights for N={n}")
+
+    stats = graph_statistics(n, forecast.available, world.graph, max_sources=64)
+    return {
+        "n": n,
+        "radio": "nominal",
+        "w_ref_s": float(np.median(weights)),
+        "n_directed_isl": len(weights),
+        "weak_components": stats["weak_components"],
+        "largest_strong_fraction": stats["largest_strong_fraction"],
+        "degree_mean": stats["degree_mean"],
+    }
+
+
+def resolve_scale_threshold(method: MethodConfig, n: int, ctx: Context) -> MethodConfig:
+    params = copy.deepcopy(method.params)
+    alpha = float(params.get("scale_alpha", 0.0))
+    n_ref = float(params.get("scale_n_ref", 96))
+    ref = nominal_reference_weight(ctx, n)
+    w_eff = ref["w_ref_s"] / ((n / n_ref) ** alpha)
+    threshold = dict(params.get("threshold") or {})
+    threshold["w_ref_s"] = w_eff
+    params["threshold"] = threshold
+    for key in ("scale_alpha", "scale_n_ref", "w_ref_mode", "w_ref_s", "w_ref_eff_s"):
+        params.pop(key, None)
+
+    return replace(method, params=params)
+
+
+def write_scale_threshold_outputs(series_dir: Path, ctx: Context, specs: list[RunSpec] | None = None) -> None:
+    series_dir.mkdir(parents=True, exist_ok=True)
+    refs = [nominal_reference_weight(ctx, n) for n in (48, 96, 128)]
+    ref_rows = []
+    for ref in refs:
+        for alpha in (0.0, 0.5):
+            w_eff = ref["w_ref_s"] / ((ref["n"] / 96.0) ** alpha)
+            ref_rows.append({
+                **ref,
+                "alpha": alpha,
+                "w_ref_eff_s": w_eff,
+                "theta_median_s": 0.060,
+            })
+
+    write_csv(series_dir / "reference_weights.csv", ref_rows)
+
+    runs_path = series_dir / "runs.csv"
+    rows = read_csv(runs_path) if runs_path.exists() else []
+    summary = _scale_threshold_summary(rows)
+    write_csv(series_dir / "summary.csv", summary)
+    _write_scale_threshold_report(series_dir, refs, summary, rows, specs)
+
+
+def _scale_threshold_summary(rows: list[dict]) -> list[dict]:
+    ok = [row for row in rows if row.get("status") == "ok"]
+    groups = {}
+    for row in ok:
+        groups.setdefault((int(row["n"]), row["method"]), []).append(row)
+
+    # N=96 alpha=0.5 is an alias of alpha=0.
+    if (96, "O3_norm_a0") in groups and (96, "O3_norm_a05") not in groups:
+        groups[(96, "O3_norm_a05")] = groups[(96, "O3_norm_a0")]
+
+    out = []
+    for n in (48, 96, 128):
+        means = {}
+        for method in ("B5", "O3_legacy", "O3_norm_a0", "O3_norm_a05"):
+            members = groups.get((n, method), [])
+            seeds = sorted({int(row["seed"]) for row in members})
+            complete = seeds == [200, 201, 202]
+            item = {
+                "n": n,
+                "method": method,
+                "seeds_completed": len(seeds),
+                "complete": complete,
+                "alias_of": "O3_norm_a0" if n == 96 and method == "O3_norm_a05" else "",
+            }
+            for metric in ("control_traffic_bps_per_node", "pdr", "stretch_violation_eps0.1", "delay_p95_ms"):
+                values = [float(row[metric]) for row in members if row.get(metric) not in (None, "", "NA")]
+                item[f"{metric}_mean"] = float(np.mean(values)) if values and complete else None
+                item[f"{metric}_sd"] = float(np.std(values, ddof=1)) if len(values) > 1 and complete else None
+            means[method] = item
+            out.append(item)
+
+        b5 = means["B5"].get("control_traffic_bps_per_node_mean")
+        for method in ("O3_legacy", "O3_norm_a0", "O3_norm_a05"):
+            ctrl = means[method].get("control_traffic_bps_per_node_mean")
+            means[method]["saving_vs_b5_pct"] = None if not b5 or ctrl is None else 100.0 * (1.0 - ctrl / b5)
+
+        legacy_s = means["O3_legacy"].get("saving_vs_b5_pct")
+        for method in ("O3_norm_a0", "O3_norm_a05"):
+            new_s = means[method].get("saving_vs_b5_pct")
+            means[method]["delta_s_pct"] = None if legacy_s is None or new_s is None else new_s - legacy_s
+
+    # D_m(N) = S_m(48) - S_m(N), filled after all N are known.
+    by_key = {(row["n"], row["method"]): row for row in out}
+    for method in ("O3_legacy", "O3_norm_a0", "O3_norm_a05"):
+        s48 = by_key[(48, method)].get("saving_vs_b5_pct")
+        for n in (96, 128):
+            sn = by_key[(n, method)].get("saving_vs_b5_pct")
+            by_key[(n, method)]["d_from_48"] = None if s48 is None or sn is None else s48 - sn
+
+    return out
+
+
+def _write_scale_threshold_report(series_dir: Path, refs: list[dict], summary: list[dict], rows: list[dict], specs) -> None:
+    lines = [
+        "# Exp0 scale-threshold",
+        "",
+        "Диагностика масштабируемого порога Adaptive Orbi.link. Итоговое усреднение только при трёх seeds.",
+        "",
+        "## Reference weights",
+        "",
+        "| N | w_ref, ms | directed ISL | weak components |",
+        "|---:|---:|---:|---:|",
+    ]
+    for ref in refs:
+        lines.append(f"| {ref['n']} | {ref['w_ref_s'] * 1000:.3f} | {ref['n_directed_isl']} | {ref['weak_components']} |")
+
+    lines += ["", "## Summary", "",
+              "| N | method | seeds | R_ctrl | S vs B5, % | Delta S | D from 48 | PDR | Stretch viol. | delay p95 |",
+              "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for row in summary:
+        lines.append(
+            "| {n} | {method} | {seeds_completed} | {ctrl} | {sav} | {ds} | {d48} | {pdr} | {st} | {dly} |".format(
+                n=row["n"], method=row["method"], seeds_completed=row["seeds_completed"],
+                ctrl=_fmt(row.get("control_traffic_bps_per_node_mean")),
+                sav=_fmt(row.get("saving_vs_b5_pct")),
+                ds=_fmt(row.get("delta_s_pct")),
+                d48=_fmt(row.get("d_from_48")),
+                pdr=_fmt(row.get("pdr_mean")),
+                st=_fmt(row.get("stretch_violation_eps0.1_mean")),
+                dly=_fmt(row.get("delay_p95_ms_mean")),
+            )
+        )
+
+    if specs is not None:
+        lines += ["", f"Запланировано уникальных расчётов: {len(specs)}."]
+
+    ok = sum(1 for row in rows if row.get("status") == "ok")
+    lines += ["", f"Завершено ok: {ok}."]
+    (series_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def summarize_series(series_dir: Path) -> dict:
     """Rebuild runs/aggregate/control/events/timeseries tables and summary.md of one series."""
     manifest_path = series_dir / "manifest.json"
@@ -1987,6 +2215,114 @@ def _write_exp3_comparison_summary(dest: Path, rows: list[dict], complete: int, 
         lines.append("")
 
     (dest / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+PAPER_METHOD = {
+    "B5": "B3",
+    "B5_balanced": "B3",
+    "B5_P30": "B3",
+    "B4": "B2",
+    "B6": "B4",
+    "B3": "B1",
+    "O1": "Orbi.link",
+    "O3": "Adaptive Orbi.link",
+}
+
+
+def paper_method_name(method_id: str) -> str:
+    base = method_id.split("_th")[0]
+    for prefix, paper in PAPER_METHOD.items():
+        if base == prefix or base.startswith(prefix + "_"):
+            return paper
+    return method_id
+
+
+def import_exp2_legacy(legacy_root: Path, out_dir: Path) -> dict:
+    """Import the 96 historical Exp2 rows and 32 aggregates; do not rerun."""
+    import hashlib
+
+    legacy_root = Path(legacy_root)
+    raw_path = legacy_root / "exp2" / "raw_legacy.jsonl"
+    agg_path = legacy_root / "exp2" / "aggregate_legacy.csv"
+    manifest_path = legacy_root / "MANIFEST.json"
+    if not raw_path.exists() or not agg_path.exists():
+        raise ConfigError(f"legacy Exp2 files are missing under {legacy_root}")
+
+    checksums = {}
+    if manifest_path.exists():
+        expected = read_json(manifest_path).get("sha256") or {}
+        for rel, digest in expected.items():
+            path = legacy_root / rel
+            if not path.exists():
+                checksums[rel] = "missing"
+                continue
+
+            checksums[rel] = "ok" if hashlib.sha256(path.read_bytes()).hexdigest() == digest else "mismatch"
+
+    rows = [json.loads(line) for line in raw_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len(rows) != 96:
+        raise ConfigError(f"expected 96 Exp2 raw rows, got {len(rows)}")
+
+    seen = set()
+    tapes = {}
+    for row in rows:
+        if row.get("status") != "ok" or not row.get("conservation_ok"):
+            raise ConfigError(f"legacy row is not a valid ok measurement: {row.get('scenario')} {row.get('method')} s{row.get('seed')}")
+
+        if str(row.get("method", "")).startswith("O2"):
+            raise ConfigError("O2 rows must stay out of the scientific Exp2 export")
+
+        key = (row["scenario"], row["method"], int(row["seed"]))
+        if key in seen:
+            raise ConfigError(f"duplicate legacy row {key}")
+
+        seen.add(key)
+        group = (row["scenario"], int(row["seed"]))
+        tapes.setdefault(group, set()).add(row.get("tape_hash"))
+        row["paper_method"] = paper_method_name(row["method"])
+        row["legacy_experiment"] = row.get("experiment")
+        row["experiment"] = "exp2"
+        row["source_hash"] = row.get("source_hash") or "cb56ba7db8db9f2f"
+
+    mixed = [group for group, hashes in tapes.items() if len(hashes) != 1]
+    if mixed:
+        raise ConfigError(f"tape_hash differs inside Exp2 groups: {mixed[:4]}")
+
+    aggregates = read_csv(agg_path)
+    if len(aggregates) != 32:
+        raise ConfigError(f"expected 32 Exp2 aggregate rows, got {len(aggregates)}")
+
+    grouped = {}
+    for row in rows:
+        grouped.setdefault((row["scenario"], row["method"]), []).append(row)
+
+    for item in aggregates:
+        members = grouped.get((item["scenario"], item["method"])) or []
+        if len(members) != 3:
+            raise ConfigError(f"aggregate {item['scenario']} {item['method']} does not have 3 seeds")
+
+        for metric in ("pdr", "stretch_violation_eps0.1", "delay_p95_ms", "control_traffic_bps_per_node"):
+            mean = sum(float(row[metric]) for row in members) / 3.0
+            if abs(mean - float(item[f"{metric}_mean"])) > 1e-6 * max(1.0, abs(mean)):
+                raise ConfigError(f"aggregate mismatch {item['scenario']} {item['method']} {metric}")
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_csv(out_dir / "raw_imported.csv", rows)
+    write_csv(out_dir / "aggregate_imported.csv", aggregates)
+    write_json(out_dir / "import_manifest.json", {
+        "kind": "exp2_legacy_import",
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "legacy_root": str(legacy_root),
+        "source_hash_legacy": "cb56ba7db8db9f2f",
+        "raw_rows": len(rows),
+        "aggregate_rows": len(aggregates),
+        "o3_revision": "fixed_t3",
+        "note": "Historical Adaptive Orbi.link; not the Exp3/Exp4 scaled policy",
+        "paper_method": PAPER_METHOD,
+        "checksums": checksums,
+    })
+    return {"failed": 0, "summary_line": f"imported exp2: {len(rows)} raw, {len(aggregates)} aggregates -> {out_dir}"}
 
 
 def screening_checks(row: dict) -> tuple[list[str], list[str]]:
@@ -2252,6 +2588,69 @@ def _metric_columns(rows: list[dict]) -> list[str]:
     return primary + [k for k in seen if k not in primary]
 
 
+def _exp1_pareto_lines(rows: list[dict]) -> list[str]:
+    lines = ["## Pareto по сценариям", "",
+             "Точка Парето: меньше control, stretch violation и delay p95, больше PDR. Среднее только при трёх seed.",
+             ""]
+    ok = [r for r in rows if r.get("status") == "ok"]
+    by_scenario = {}
+    for row in ok:
+        by_scenario.setdefault(row.get("scenario"), []).append(row)
+
+    for scenario, members in sorted(by_scenario.items(), key=lambda item: str(item[0])):
+        groups = {}
+        for row in members:
+            groups.setdefault(row.get("method"), []).append(row)
+
+        points = []
+        for method, items in groups.items():
+            if len({int(r["seed"]) for r in items}) < 3:
+                continue
+
+            points.append({
+                "method": method,
+                "paper": paper_method_name(method),
+                "pdr": _mean_of(items, "pdr"),
+                "viol": _mean_of(items, "stretch_violation_eps0.1"),
+                "delay": _mean_of(items, "delay_p95_ms"),
+                "ctrl": _mean_of(items, "control_traffic_bps_per_node"),
+            })
+
+        lines += [f"### {scenario}", "",
+                  "| метод | статья | PDR | stretch viol | delay p95 | ctrl/node | Парето |",
+                  "|---|---|---:|---:|---:|---:|---|"]
+        for point in points:
+            dominated = False
+            for other in points:
+                if other is point:
+                    continue
+
+                better_or_eq = (
+                    (other["ctrl"] or 0) <= (point["ctrl"] or 0)
+                    and (other["viol"] or 0) <= (point["viol"] or 0)
+                    and (other["delay"] or 0) <= (point["delay"] or 0)
+                    and (other["pdr"] or 0) >= (point["pdr"] or 0)
+                )
+                strictly = (
+                    (other["ctrl"] or 0) < (point["ctrl"] or 0)
+                    or (other["viol"] or 0) < (point["viol"] or 0)
+                    or (other["delay"] or 0) < (point["delay"] or 0)
+                    or (other["pdr"] or 0) > (point["pdr"] or 0)
+                )
+                if better_or_eq and strictly:
+                    dominated = True
+                    break
+
+            lines.append(
+                f"| {point['method']} | {point['paper']} | {_fmt(point['pdr'])} | {_fmt(point['viol'])} | "
+                f"{_fmt(point['delay'])} | {_fmt(point['ctrl'])} | {'yes' if not dominated else 'no'} |"
+            )
+
+        lines.append("")
+
+    return lines
+
+
 def _write_stage_report(series_dir: Path) -> None:
     runs_path = series_dir / "runs.csv"
     if not runs_path.exists():
@@ -2317,7 +2716,7 @@ def _write_summary(series_dir: Path, manifest: dict, rows: list[dict], agg: list
     lines.append("")
 
     # Screening verdict for Exp1, from the invariants of every run.
-    if manifest["experiment"] == "exp1":
+    if manifest["experiment"] == "exp0":
         verdicts = []
         for row in rows:
             fails, warns = screening_checks(row)
@@ -2330,6 +2729,9 @@ def _write_summary(series_dir: Path, manifest: dict, rows: list[dict], agg: list
             lines.append(f"| {row.get('scenario')} | {row.get('method')} | {verdict} | {'; '.join(fails + warns)} |")
 
         lines.append("")
+
+    if manifest["experiment"] == "exp1":
+        lines += _exp1_pareto_lines(rows)
 
     # Main metrics per scenario: stretch, PDR, delay, then control traffic and overhead.
     shown = ["stretch_violation_eps0.1", "stretch_mean", "stretch_p95", "pdr", "delay_mean_ms", "delay_p95_ms",

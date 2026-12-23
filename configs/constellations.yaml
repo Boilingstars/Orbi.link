@@ -28,6 +28,11 @@ sizes:
     phasing: 1
     interplane_max_abs_lat_deg: 65.0
     note: "F=1 and 65 deg: F=0 coincides satellites; 60 deg leaves F=1 disconnected. Not the shell cutoff, so N=48 is not a pure scale point in Exp2"
+  64:
+    planes: 8
+    sats_per_plane: 8
+    phasing: 1
+    note: "8x8 Walker shell, 60 deg cutoff"
   96:
     planes: 8
     sats_per_plane: 12

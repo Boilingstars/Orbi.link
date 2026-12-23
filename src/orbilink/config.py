@@ -282,6 +282,9 @@ class ExperimentConfig:
     scenario_defaults: dict
     series: tuple
     search: dict = field(default_factory=dict)
+    sweep: dict = field(default_factory=dict)
+    historical: bool = False
+    legacy: dict = field(default_factory=dict)
 
     def scenarios(self, profile: str) -> list[ScenarioConfig]:
         if profile not in self.profiles:
@@ -369,7 +372,7 @@ def load_protocols(path: str | Path) -> ProtocolSet:
 
 def load_experiment(path: str | Path) -> ExperimentConfig:
     data = _read_yaml(path)
-    allowed = {"name", "stage", "description", "requires_frozen", "methods", "seeds", "profiles", "scenario_defaults", "series", "search", "series_from"}
+    allowed = {"name", "stage", "description", "requires_frozen", "methods", "seeds", "profiles", "scenario_defaults", "series", "search", "series_from", "sweep", "historical", "legacy"}
     _check_keys(data, allowed, str(path))
 
     # Reuse the exact series plan (and defaults) of another experiment file.
@@ -405,6 +408,9 @@ def load_experiment(path: str | Path) -> ExperimentConfig:
         scenario_defaults=dict(data.get("scenario_defaults") or {}),
         series=tuple(series),
         search=dict(data.get("search") or {}),
+        sweep=dict(data.get("sweep") or {}),
+        historical=bool(data.get("historical", False)),
+        legacy=dict(data.get("legacy") or {}),
     )
 
 

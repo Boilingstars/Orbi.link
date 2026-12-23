@@ -1,0 +1,12 @@
+{
+  "experiments": {
+    "exp1": {
+      "research": {
+        "planned": 230,
+        "dry_run": false,
+        "updated_utc": "2026-12-22T23:35:59+00:00"
+      }
+    }
+  },
+  "source_hash": "493ede5e3b9c7438"
+}

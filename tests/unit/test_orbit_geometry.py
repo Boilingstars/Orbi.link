@@ -59,7 +59,7 @@ def test_intra_plane_distance_is_the_chord(specs):
             assert np.linalg.norm(pos[link.u] - pos[link.v]) == pytest.approx(chord, rel=1e-9)
 
 
-@pytest.mark.parametrize("n", [16, 48, 96, 128, 256, 512])
+@pytest.mark.parametrize("n", [16, 48, 64, 96, 128, 256, 512])
 def test_neighbour_rule_is_mutual_and_bounded(specs, n):
     constellation = Constellation(specs[n])
     graph = PotentialGraph.from_constellation(constellation)

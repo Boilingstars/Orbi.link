@@ -1,0 +1,35 @@
+{
+  "tape_hash": "9b664783b89cc342",
+  "scenario_id": "H0.7_N64",
+  "seed": 200,
+  "traffic": {
+    "seed": 200,
+    "n": 64,
+    "lambda_node_pkt_s": 501.4574990448428,
+    "gen_end_s": 210.0,
+    "burst_multiplier": 1.0,
+    "burst_period_s": 10.0,
+    "profile": "hotspot",
+    "hotspot_fraction": 0.5,
+    "hotspots": [
+      4,
+      21,
+      23,
+      44
+    ],
+    "chunk_s": 10.0,
+    "fragment": 0
+  },
+  "expected_packets": 6739588.787162687,
+  "isl_failure_intervals": 0,
+  "sat_failure_intervals": 0,
+  "interference_episodes": 0,
+  "lambda_node_pkt_s": 501.4574990448428,
+  "offered_load_bps": 366633630.0216502,
+  "rho": 0.7,
+  "reference_sum_capacity_bps": 2160000000.0,
+  "reference_mean_hops": 4.124007936507937,
+  "packet_bits": 11424,
+  "gen_end_s": 210.0,
+  "t_end_s": 215.0
+}

@@ -1,25 +1,52 @@
-# Exp0 — packet window check against a continuous orbit.
-# Research: N=48, seed 200, RF rho=0.30 k=0.1, frozen B3/B5 representatives and O3_balanced.
+# Exp0 — technical screening of the simulator (formerly Exp1). Not used in the paper.
+# Static scenarios freeze geometry at t = 0 (queues and failures still evolve).
 name: exp0
-stage: final
-description: Сверка шести окон с непрерывным оборотом после аналитической фиксации.
-requires_frozen: true
-methods: [B3_balanced, B5_balanced, O3_balanced]
+stage: screening
+description: Скрининг S1–S8, десять исходных методов без B7 и O3, seed 0.
+requires_frozen: false
+methods: [B1, B2, B3_threshold, B3_periodic, B4, B5, B6, B8, O1, O2]
 seeds:
-  smoke: [200]
-  research: [200]
-  full: [200, 201, 202]
+  smoke: [0]
+  research: [0]
+  full: [0]
 profiles:
-  smoke: {warmup_s: 3.0, measure_s: 20.0, drain_s: 2.0, sizes: [48], levels: [rf0.3]}
-  research: {warmup_s: 30.0, measure_s: 300.0, drain_s: 5.0, sizes: [48], phase_windows: 6}
-  full: {warmup_s: 30.0, measure_orbits: 1.0, drain_s: 5.0, sizes: [48]}
+  smoke: {warmup_s: 3.0, measure_s: 30.0, drain_s: 2.0}
+  research: {warmup_s: 30.0, measure_s: 120.0, drain_s: 5.0, static_measure_s: 60.0, static_failure_measure_s: 90.0, failure_measure_s: 180.0}
+  full: {warmup_s: 30.0, measure_orbits: 1.0, drain_s: 5.0, static_measure_s: 300.0}
 scenario_defaults:
   radio: rf
-  dynamic: true
-  traffic_profile: uniform
   rho: 0.3
-  background_interference_ratio: 0.1
 series:
-  - id: windows
+  - id: screening
     levels:
-      - {id: rf0.3, n: 48, rho: 0.3, radio: rf, background_interference_ratio: 0.1}
+      - {id: S1, n: 16, dynamic: false}
+      - id: S2
+        n: 16
+        dynamic: false
+        scheduled_isl_failures:
+          - {start_frac: 0.25, duration_s: 5.0, pick: active}
+          - {start_frac: 0.6, duration_s: 5.0, pick: active}
+      - {id: S3, n: 16}
+      - {id: S4, n: 48}
+      - {id: S5, n: 96}
+      - id: S6
+        n: 16
+        scheduled_isl_failures:
+          - {start_frac: 0.15, duration_s: 5.0, pick: active}
+          - {start_frac: 0.45, duration_s: 5.0, pick: active}
+        scheduled_sat_failures:
+          - {start_frac: 0.65, duration_s: 8.0, pick: random}
+      - id: S7
+        n: 48
+        scheduled_isl_failures:
+          - {start_frac: 0.15, duration_s: 5.0, pick: active}
+          - {start_frac: 0.45, duration_s: 5.0, pick: active}
+        scheduled_sat_failures:
+          - {start_frac: 0.65, duration_s: 8.0, pick: random}
+      - id: S8
+        n: 96
+        scheduled_isl_failures:
+          - {start_frac: 0.15, duration_s: 5.0, pick: active}
+          - {start_frac: 0.45, duration_s: 5.0, pick: active}
+        scheduled_sat_failures:
+          - {start_frac: 0.65, duration_s: 8.0, pick: random}

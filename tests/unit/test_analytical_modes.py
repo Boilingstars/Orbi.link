@@ -87,11 +87,11 @@ def test_research_plan_counts_without_exp6(tmp_path: Path):
     write_analytical_freeze(CONFIGS, freeze, queue_estimate="ema", profile="research")
     counts = {}
     for name in ("exp1", "exp0", "exp3", "exp2", "exp4"):
-        protocols = None if name == "exp1" else str(freeze)
+        protocols = None if name in ("exp0", "exp2") else str(freeze)
         campaign = Campaign(name, "research", tmp_path, CONFIGS, protocols, None, None, None, None, False, 1, dry_run=True)
         counts[name] = len(campaign.plan())
 
-    assert counts == {"exp1": 80, "exp0": 21, "exp3": 300, "exp2": 128, "exp4": 90}
+    assert counts == {"exp1": 132, "exp0": 80, "exp3": 300, "exp2": 216, "exp4": 90}
 
 
 def test_research_queue_refuses_missing_choice(tmp_path: Path, capsys):

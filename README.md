@@ -124,9 +124,9 @@ py -3 -m orbilink validate --profile full                       # диагнос
 py -3 -m orbilink experiment --name exp0 --profile smoke --dry-run
 py -3 -m orbilink queue --profile research --out results/research_v2
 py -3 -m orbilink pilot --jobs 16 --out results/pilot_v2
-py -3 -m orbilink experiment --name exp1 --profile smoke         # скрининг S1–S8, seed 0
-py -3 -m orbilink experiment --name exp1 --profile smoke --scenario S3 --method O1
-py -3 -m orbilink experiment --name exp1 --profile full --jobs 4 --resume
+py -3 -m orbilink experiment --name exp0 --profile smoke         # скрининг S1–S8, seed 0
+py -3 -m orbilink experiment --name exp1 --profile research --dry-run --protocols results/exp3_v6/frozen_protocols.yaml
+py -3 -m orbilink import-exp2 --legacy legacy --out results/final/experiment2
 py -3 -m orbilink experiment --name exp7-pilot --profile full --dry-run
 py -3 -m orbilink experiment --name exp6 --profile smoke         # калибровка -> frozen_protocols.yaml
 py -3 -m orbilink experiment --name exp3 --profile full --protocols results/exp6/full/frozen_protocols.yaml
@@ -200,7 +200,7 @@ results/
 
 O3 адаптирует порог и период каждого исходящего ISL. Опорный вес `w_ref` — медиана прогнозных весов активных ISL при 96 КА на чистом RF в фазе 0, `model_version` 1.
 
-Очередь `research`: validate → Exp1 → Exp0 → Exp3 → Exp2 → Exp4. Максимум 512 КА. Exp6 остаётся отдельной опцией (`python -m orbilink experiment --name exp6`) и в серию не входит. Exp7 в эту очередь не входит.
+Очередь `research` по умолчанию выполняет только `validate` и скрининг Exp0. Новые научные Exp1/Exp2 в автоочередь не входят. Exp3 и Exp4 не пересчитываются этой очередью. Exp6 остаётся отдельной опцией. Exp5 (масштабирование) не запускается.
 
 Аналитические режимы `precise` / `balanced` / `economy` заданы в `configs/analytical.yaml`. Для размера N опорный период `T_N = clip(T_ref × N / 96, 2.5, 60)`. Представители B3 и B5 для Exp0/3/4 зафиксированы заранее как `balanced`, потому что калибровка Exp6 в серию не входит.
 

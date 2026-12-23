@@ -1,0 +1,4 @@
+message_type,transmissions,bits,bits_per_s,retransmissions,received,dropped,attempts_on_dead_link,initiated
+ack,517042,82726720,1.37878e+06,0,517042,2070,0,0
+hello,7675,1228000,20466.7,0,7675,5,0,0
+orbi,518798,222776552,3.71294e+06,205974,518873,1343,0,3862

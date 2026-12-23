@@ -1,0 +1,31 @@
+# Exp2 — scaling of control traffic, accuracy and route computation with N.
+# Main series: the same per-node generation intensity (lambda_node = 100 packets/s,
+# about rho = 0.3 at N = 1024) and the same packet size for every N; rho is recorded.
+# Second series, reported apart: the same normalised load rho = 0.3. Third, optional:
+# the main series with a moderate background interference I/P_n = 0.1.
+# N=48 uses phasing F=1 and a 65 deg cross-plane cutoff; every other size uses the
+# shell cutoff of 60 deg. N=48 is therefore not a pure scale point.
+name: exp2
+stage: final
+description: Масштабирование служебного обмена, N=48..512, без внеплановых отказов.
+requires_frozen: true
+methods: [B3_balanced, B4, B5_balanced, O3_precise, O3_balanced, O3_economy]
+seeds:
+  smoke: [200]
+  research: [200, 201]
+  full: [200, 201, 202, 203, 204]
+profiles:
+  smoke: {warmup_s: 2.0, measure_s: 4.0, drain_s: 1.0, sizes: [48, 96], levels: [lam100]}
+  research: {warmup_s: 30.0, measure_s: 300.0, drain_s: 5.0, sizes: [48, 96, 256, 512], levels: [lam100, rho0.3]}
+  full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
+scenario_defaults:
+  radio: rf
+series:
+  - id: same_lambda
+    sizes: [48, 96, 256, 512]
+    levels:
+      - {id: lam100, lambda_node_pkt_s: 100.0}
+  - id: same_rho
+    sizes: [48, 96, 256, 512]
+    levels:
+      - {id: rho0.3, rho: 0.3}

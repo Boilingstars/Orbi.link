@@ -216,14 +216,25 @@ def runtime_stats(sim, spec) -> dict:
         row["t_e_max_s"] = None
 
     if thetas:
+        ordered = sorted(thetas)
         row["theta_e_mean_s"] = sum(thetas) / len(thetas)
         row["theta_e_min_s"] = min(thetas)
         row["theta_e_max_s"] = max(thetas)
+        row["theta_e_median_s"] = ordered[len(ordered) // 2]
+        row["theta_e_p95_s"] = ordered[min(len(ordered) - 1, int(round(0.95 * (len(ordered) - 1))))]
+        theta_max = (params.get("threshold") or {}).get("theta_max_s")
+        row["theta_e_sat_fraction"] = (
+            sum(1 for value in thetas if theta_max is not None and value >= float(theta_max) - 1e-15) / len(thetas)
+        )
     else:
         row["theta_e_mean_s"] = None
         row["theta_e_min_s"] = None
         row["theta_e_max_s"] = None
+        row["theta_e_median_s"] = None
+        row["theta_e_p95_s"] = None
+        row["theta_e_sat_fraction"] = None
 
+    row["w_ref_s"] = (params.get("threshold") or {}).get("w_ref_s")
     return row
 
 

@@ -1,31 +1,49 @@
-# Exp2 — scaling of control traffic, accuracy and route computation with N.
-# Main series: the same per-node generation intensity (lambda_node = 100 packets/s,
-# about rho = 0.3 at N = 1024) and the same packet size for every N; rho is recorded.
-# Second series, reported apart: the same normalised load rho = 0.3. Third, optional:
-# the main series with a moderate background interference I/P_n = 0.1.
-# N=48 uses phasing F=1 and a 65 deg cross-plane cutoff; every other size uses the
-# shell cutoff of 60 deg. N=48 is therefore not a pure scale point.
+# Exp2 — parameter choice on the current B5/O1/O3 profiles.
+# Research measure is 180 s. Historical 60 s archives stay in legacy/exp2.
 name: exp2
-stage: final
-description: Масштабирование служебного обмена, N=48..512, без внеплановых отказов.
-requires_frozen: true
-methods: [B3_balanced, B4, B5_balanced, O3_precise, O3_balanced, O3_economy]
+stage: choice
+description: Выбор параметров, N=48, окна 30/180/5 с, seeds 204, 206, 207.
+requires_frozen: false
+methods: [B5_balanced, B5_P30, B5_P60, O1_P10, O1_P30, O1_P60, O3_P10, O3_P30, O3_P60]
 seeds:
-  smoke: [200]
-  research: [200, 201]
-  full: [200, 201, 202, 203, 204]
+  smoke: [204]
+  research: [204, 206, 207]
+  full: [204, 206, 207]
 profiles:
-  smoke: {warmup_s: 2.0, measure_s: 4.0, drain_s: 1.0, sizes: [48, 96], levels: [lam100]}
-  research: {warmup_s: 30.0, measure_s: 300.0, drain_s: 5.0, sizes: [48, 96, 256, 512], levels: [lam100, rho0.3]}
-  full: {warmup_s: 60.0, measure_orbits: 1.0, drain_s: 5.0}
+  smoke: {warmup_s: 2.0, measure_s: 6.0, drain_s: 1.0, sizes: [48], levels: [U0.3]}
+  research: {warmup_s: 30.0, measure_s: 180.0, drain_s: 5.0, sizes: [48]}
+  full: {warmup_s: 30.0, measure_s: 180.0, drain_s: 5.0, sizes: [48]}
 scenario_defaults:
-  radio: rf
+  radio: nominal
+  burst_period_s: 10.0
+legacy:
+  source_hash: cb56ba7db8db9f2f
+  o3_revision: fixed_t3
+  avail_period_equals_weight_period: true
+  confirm_live_availability: true
+  n_ref: 96
+  period_rule: T(N) = Tref * N / 96
 series:
-  - id: same_lambda
-    sizes: [48, 96, 256, 512]
+  - id: uniform
+    sizes: [48]
     levels:
-      - {id: lam100, lambda_node_pkt_s: 100.0}
-  - id: same_rho
-    sizes: [48, 96, 256, 512]
+      - {id: U0.3, rho: 0.3}
+  - id: hotspot
+    sizes: [48]
+    base: {traffic_profile: hotspot, hotspot_fraction: 0.5, hotspot_count: 4}
     levels:
-      - {id: rho0.3, rho: 0.3}
+      - {id: H0.7, rho: 0.7}
+  - id: bursty
+    sizes: [48]
+    base: {burst_multiplier: 3.0}
+    levels:
+      - {id: BU0.3, rho: 0.3}
+  - id: rf_interference
+    sizes: [48]
+    base: {radio: rf, rho: 0.7, burst_multiplier: 1.0}
+    levels:
+      - {id: RF0, background_interference_ratio: 0.0}
+      - {id: RF1, background_interference_ratio: 1.0}
+      - {id: RF3, background_interference_ratio: 3.0}
+      - {id: RF6, background_interference_ratio: 6.0}
+      - {id: RF9, background_interference_ratio: 9.0}

@@ -1,0 +1,24 @@
+# Exp0 scale-threshold — diagnostic check of N-normalized Adaptive Orbi.link.
+# Separate from the screening series in exp0.yaml. Not part of the research queue.
+name: exp0_scale_threshold
+stage: final
+description: Масштабируемый порог O3 на BU0.7, N=48/96/128, окна 30/180/5 с, seeds 200–202.
+requires_frozen: false
+methods: [B5, O3_legacy, O3_norm_a0, O3_norm_a05]
+seeds:
+  smoke: [200]
+  research: [200, 201, 202]
+  full: [200, 201, 202]
+profiles:
+  smoke: {warmup_s: 2.0, measure_s: 5.0, drain_s: 1.0, sizes: [48], levels: [BU0.7]}
+  research: {warmup_s: 30.0, measure_s: 180.0, drain_s: 5.0, sizes: [48, 96, 128]}
+  full: {warmup_s: 30.0, measure_s: 180.0, drain_s: 5.0, sizes: [48, 96, 128]}
+scenario_defaults:
+  radio: nominal
+  burst_period_s: 10.0
+series:
+  - id: bursty
+    sizes: [48, 96, 128]
+    base: {burst_multiplier: 3.0}
+    levels:
+      - {id: BU0.7, rho: 0.7}
