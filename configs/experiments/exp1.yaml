@@ -1,5 +1,5 @@
 # Exp1 — threshold sensitivity at fixed weight period T = 120 s.
-# Paper B3 is internal B5; Adaptive Orbi.link is the Exp3/Exp4 O3 policy.
+# Paper B3 is internal B5; Adaptive ΔOPSPF is the Exp3/Exp4 O3 policy.
 # Threshold lists are per N. Scenario is Hotspot rho=0.7.
 name: exp1
 stage: threshold

@@ -1,4 +1,4 @@
-"""Orbi.link owner and receiver rules on a fake node view.
+"""ΔOPSPF owner and receiver rules on a fake node view.
 
 Weights are binary fractions (0.25, 0.0625, ...) so threshold comparisons are exact.
 Node 0 owns edge 0 (0 -> 1); edge 1 (1 -> 0) is a remote edge owned by node 1.

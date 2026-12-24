@@ -2,7 +2,7 @@
 
 ``LsEntry`` carries an absolute state of one owned ISL inside a router-LSA (B1-B3).
 ``EdgeEntry`` carries one owned ISL inside a per-edge update: an absolute state for
-B5/B6/B8 (``MSG_AVAIL``) or an Orbi.link residual (``MSG_ORBI``). The meaning of
+B5/B6/B8 (``MSG_AVAIL``) or a ΔOPSPF residual (``MSG_ORBI``). The meaning of
 ``avail`` follows the message type: 0/1 for absolute, -1/0/+1 for a residual.
 """
 

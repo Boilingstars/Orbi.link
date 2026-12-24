@@ -1,0 +1,4 @@
+message_type,transmissions,bits,bits_per_s,retransmissions,received,dropped,attempts_on_dead_link,initiated
+ack,557,89120,495.111,0,557,0,0,0
+avail,557,200520,1114,0,557,0,0,14
+hello,22834,3653440,20296.9,0,22834,2,2,0

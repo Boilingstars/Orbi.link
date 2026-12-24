@@ -1,4 +1,4 @@
-# Exp0 scale-threshold — diagnostic check of N-normalized Adaptive Orbi.link.
+# Exp0 scale-threshold — diagnostic check of N-normalized Adaptive ΔOPSPF.
 # Separate from the screening series in exp0.yaml. Not part of the research queue.
 name: exp0_scale_threshold
 stage: final

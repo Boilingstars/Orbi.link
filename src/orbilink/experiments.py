@@ -1915,7 +1915,7 @@ def _write_scale_threshold_report(series_dir: Path, refs: list[dict], summary: l
     lines = [
         "# Exp0 scale-threshold",
         "",
-        "Диагностика масштабируемого порога Adaptive Orbi.link. Итоговое усреднение только при трёх seeds.",
+        "Диагностика масштабируемого порога Adaptive ΔOPSPF. Итоговое усреднение только при трёх seeds.",
         "",
         "## Reference weights",
         "",
@@ -2013,8 +2013,8 @@ PAPER_METHOD = {
     "B4": "B2",
     "B6": "B4",
     "B3": "B1",
-    "O1": "Orbi.link",
-    "O3": "Adaptive Orbi.link",
+    "O1": "ΔOPSPF",
+    "O3": "Adaptive ΔOPSPF",
 }
 
 

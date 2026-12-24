@@ -1,0 +1,2 @@
+message_type,transmissions,bits,bits_per_s,retransmissions,received,dropped,attempts_on_dead_link,initiated
+hello,59508,9521280,52896,0,59508,0,0,0

@@ -1,0 +1,4 @@
+row_type,t_s,element,active_before,phase,owner,change,cause,sampled_reachable_nodes,partition,detection_latency_s,conv90_s,conv95_s,conv100_s,censored,superseded,closed_at_s
+isl_failure_start,182.491,18,true,measure,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+convergence,182.491,36,NA,NA,44,down,isl_failure,48,false,0.3,NA,NA,NA,true,false,240
+convergence,182.491,37,NA,NA,5,down,isl_failure,48,false,0.3,NA,NA,NA,true,false,240

@@ -1,0 +1,30 @@
+{
+  "tape_hash": "0b3a5e32f65f465e",
+  "scenario_id": "planned_N96",
+  "seed": 202,
+  "traffic": {
+    "seed": 202,
+    "n": 96,
+    "lambda_node_pkt_s": 73.21107579644521,
+    "gen_end_s": 240.0,
+    "burst_multiplier": 1.0,
+    "burst_period_s": 10.0,
+    "profile": "uniform",
+    "hotspot_fraction": 0.5,
+    "hotspots": [],
+    "chunk_s": 10.0,
+    "fragment": 0
+  },
+  "expected_packets": 1686783.1863500976,
+  "isl_failure_intervals": 0,
+  "sat_failure_intervals": 0,
+  "interference_episodes": 0,
+  "lambda_node_pkt_s": 73.21107579644521,
+  "offered_load_bps": 80290879.67026465,
+  "rho": 0.1,
+  "reference_sum_capacity_bps": 4067102815.928965,
+  "reference_mean_hops": 5.06546052631579,
+  "packet_bits": 11424,
+  "gen_end_s": 240.0,
+  "t_end_s": 245.0
+}

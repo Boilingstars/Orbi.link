@@ -62,7 +62,7 @@ Exp6 remains in the simulator, but its calibration path still needs further work
 - Edge ids: directed edge `2*l` is `u -> v` of link `l`, `2*l + 1` is `v -> u`; the tail owns the edge.
 - RNG streams in `tape.py` and `metrics.py` (traffic 1, orbit 2, interference 3, failures 4, protocol 5, observer 6, metric snapshots 18). A new random draw gets a new stream; reusing one changes every tape.
 - Event priorities in `events.py`, loss reasons in `packets.py`, column names in `runs.csv` and the `inf`/`NA`/`null` rules.
-- The wire layout: one Orbi.link record of one ISL is 45 bytes in the `abstract` profile.
+- The wire layout: one ΔOPSPF record of one ISL is 45 bytes in the `abstract` profile.
 - `NodeView` raises `PermissionError` on any edge the node does not own; only `OracleView` (B7) sees the truth.
 
 Any edit under `src/` changes the source hash and therefore every `run_id`. Old run directories stay on disk and drop out of the tables; rerun with `--resume` into the same `--out`.

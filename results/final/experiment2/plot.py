@@ -1,7 +1,7 @@
-"""Build Exp2 comparison charts from Orbi.link_hyperparameters_3seeds.csv.
+"""Build Exp2 comparison charts from results.csv.
 
-O2 is loaded from the CSV but never drawn. B5 is labelled OPSPF, O1 Orbi.link,
-O3 Adaptive Orbi.link. Five bar series: OPSPF baseline, then O1 and O3 at
+O2 is loaded from the CSV but never drawn. B5 is labelled OPSPF, O1 ΔOPSPF,
+O3 Adaptive ΔOPSPF. Five bar series: OPSPF baseline, then O1 and O3 at
 theta 30 ms and 60 ms.
 """
 
@@ -32,20 +32,20 @@ RHO_LEVELS = {
 }
 RF_AVG_LEVELS = ("RF0_N48", "RF1_N48", "RF3_N48", "RF6_N48", "RF9_N48")
 
-# Five series: gray OPSPF, two bluish Orbi.link, two brighter Adaptive Orbi.link.
+# Five series: gray OPSPF, two bluish ΔOPSPF, two brighter Adaptive ΔOPSPF.
 SERIES = (
     {"method": "B5_P60", "label": "OPSPF-like", "color": "#8a8a8a"},
-    {"method": "O1_P30", "label": "Orbi.link, θ=30 ms", "color": "#9ec9e8"},
-    {"method": "O1_P60", "label": "Orbi.link, θ=60 ms", "color": "#5aa3d6"},
-    {"method": "O3_P30", "label": "Adaptive Orbi.link, θ=30 ms", "color": "#2f7fbf"},
-    {"method": "O3_P60", "label": "Adaptive Orbi.link, θ=60 ms", "color": "#0b4f8a"},
+    {"method": "O1_P30", "label": "ΔOPSPF, θ=30 ms", "color": "#9ec9e8"},
+    {"method": "O1_P60", "label": "ΔOPSPF, θ=60 ms", "color": "#5aa3d6"},
+    {"method": "O3_P30", "label": "Adaptive ΔOPSPF, θ=30 ms", "color": "#2f7fbf"},
+    {"method": "O3_P60", "label": "Adaptive ΔOPSPF, θ=60 ms", "color": "#0b4f8a"},
 )
 COMBINED_SERIES = (
     {"method": "B5_P60", "label": "OPSPF-like", "color": "#e8b44a"},
-    {"method": "O1_P30", "label": "Orbi.link, θ=30 ms", "color": "#9ec9e8"},
-    {"method": "O1_P60", "label": "Orbi.link, θ=60 ms", "color": "#5aa3d6"},
-    {"method": "O3_P30", "label": "Adaptive Orbi.link, θ=30 ms", "color": "#2f7fbf"},
-    {"method": "O3_P60", "label": "Adaptive Orbi.link, θ=60 ms", "color": "#0b4f8a"},
+    {"method": "O1_P30", "label": "ΔOPSPF, θ=30 ms", "color": "#9ec9e8"},
+    {"method": "O1_P60", "label": "ΔOPSPF, θ=60 ms", "color": "#5aa3d6"},
+    {"method": "O3_P30", "label": "Adaptive ΔOPSPF, θ=30 ms", "color": "#2f7fbf"},
+    {"method": "O3_P60", "label": "Adaptive ΔOPSPF, θ=60 ms", "color": "#0b4f8a"},
 )
 
 TRAFFIC_KEY = "control_traffic_bps_per_node_mean"

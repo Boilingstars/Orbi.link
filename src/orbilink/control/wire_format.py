@@ -18,7 +18,7 @@ Two framing profiles are never mixed in one result table:
   LSAck = IPv4 + OSPF + one LSA header, data = IPv4 + UDP 8 B + payload.
   This is a size profile in the shape of RFC 2328 packets, not an RFC implementation.
 
-One Orbi.link announcement of one ISL in ``abstract``: 8 + 24 + 13 = 45 bytes.
+One ΔOPSPF announcement of one ISL in ``abstract``: 8 + 24 + 13 = 45 bytes.
 """
 
 from __future__ import annotations

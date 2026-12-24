@@ -1,4 +1,4 @@
-"""Simultaneous Orbi.link weight timers become one message when coalesce is on."""
+"""Simultaneous ΔOPSPF weight timers become one message when coalesce is on."""
 
 from __future__ import annotations
 

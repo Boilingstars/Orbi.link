@@ -17,9 +17,12 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 PLOTS = HERE / "plots"
 CSV_PATH = HERE / "results.csv"
+CSV_RHO01 = HERE / "results_rho01.csv"
 CSV_RHO07 = HERE / "results_rho07.csv"
 OUT_METRICS = PLOTS / "metrics_by_scenario.png"
 OUT_RECOVERY = PLOTS / "recovery_by_scenario.png"
+OUT_METRICS_RHO01 = PLOTS / "metrics_by_scenario_rho01.png"
+OUT_RECOVERY_RHO01 = PLOTS / "recovery_by_scenario_rho01.png"
 OUT_METRICS_RHO07 = PLOTS / "metrics_by_scenario_rho07.png"
 OUT_RECOVERY_RHO07 = PLOTS / "recovery_by_scenario_rho07.png"
 
@@ -40,7 +43,7 @@ METHODS = (
     {"method": "B4", "label": "Predictive SPF", "color": "#c0c0c0"},
     {"method": "B5", "label": "OPSPF-like", "color": "#e07a2f"},
     {"method": "B6", "label": "LoFi", "color": "#7b4ea3"},
-    {"method": "O3", "label": "Adaptive Orbi.link", "color": "#0b4f8a"},
+    {"method": "O3", "label": "Adaptive ΔOPSPF", "color": "#0b4f8a"},
 )
 
 METRIC_PANELS = (
@@ -63,7 +66,7 @@ BAR_WIDTH = 0.15
 def load_rows(path: Path) -> list[dict]:
     with path.open(encoding="utf-8-sig", newline="") as fh:
         rows = list(csv.DictReader(fh))
-    # results.csv keeps rho=0.3, rho=0.7 and older threshold reruns.
+    # results.csv keeps rho=0.1, rho=0.3, rho=0.7 and older threshold reruns.
     return [row for row in rows if row.get("chart", "1") == "1"]
 
 
@@ -179,6 +182,10 @@ def main() -> None:
     rows = [row for row in load_rows(CSV_PATH) if row.get("rho", "0.3") in ("", "0.3")]
     print(plot_grid(rows, SCENARIOS, METRIC_PANELS, OUT_METRICS, scale_exclude=SCALE_EXCLUDE, n_order=METRIC_N_ORDER))
     print(plot_grid(rows, RECOVERY_SCENARIOS, RECOVERY_PANELS, OUT_RECOVERY))
+    if CSV_RHO01.exists():
+        rows_rho01 = load_rows(CSV_RHO01)
+        print(plot_grid(rows_rho01, SCENARIOS, METRIC_PANELS, OUT_METRICS_RHO01, scale_exclude=SCALE_EXCLUDE, n_order=METRIC_N_ORDER))
+        print(plot_grid(rows_rho01, RECOVERY_SCENARIOS, RECOVERY_PANELS, OUT_RECOVERY_RHO01))
     if CSV_RHO07.exists():
         rows_rho07 = load_rows(CSV_RHO07)
         print(plot_grid(rows_rho07, SCENARIOS, METRIC_PANELS, OUT_METRICS_RHO07, scale_exclude=SCALE_EXCLUDE, n_order=METRIC_N_ORDER))

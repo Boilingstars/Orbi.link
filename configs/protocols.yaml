@@ -61,7 +61,7 @@ methods:
   O1:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, fixed threshold
+    description: ΔOPSPF, fixed threshold
     params:
       period_s: 5.0
       expiry_factor: 3.0
@@ -69,7 +69,7 @@ methods:
   O2:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, adaptive threshold
+    description: ΔOPSPF, adaptive threshold
     params:
       period_s: 5.0
       expiry_factor: 3.0
@@ -86,7 +86,7 @@ methods:
   O3:
     protocol: orbilink
     status: proposed
-    description: Orbi.link Exp3, scaled forecast threshold, fixed 120 s weight period, no live-ISL confirm
+    description: ΔOPSPF Exp3, scaled forecast threshold, fixed 120 s weight period, no live-ISL confirm
     params:
       period_s: 120.0
       avail_period_s: 30.0
@@ -101,7 +101,7 @@ methods:
   O3_legacy:
     protocol: orbilink
     status: proposed
-    description: Exp0 control; Exp3 Adaptive Orbi.link with the fixed RF reference weight
+    description: Exp0 control; Exp3 Adaptive ΔOPSPF with the fixed RF reference weight
     params:
       period_s: 120.0
       avail_period_s: 30.0
@@ -116,7 +116,7 @@ methods:
   O3_norm_a0:
     protocol: orbilink
     status: proposed
-    description: Exp0 Adaptive Orbi.link with N-specific nominal reference weight, alpha=0
+    description: Exp0 Adaptive ΔOPSPF with N-specific nominal reference weight, alpha=0
     params:
       period_s: 120.0
       avail_period_s: 30.0
@@ -134,7 +134,7 @@ methods:
   O3_norm_a05:
     protocol: orbilink
     status: proposed
-    description: Exp0 Adaptive Orbi.link with N-specific nominal reference weight, alpha=0.5
+    description: Exp0 Adaptive ΔOPSPF with N-specific nominal reference weight, alpha=0.5
     params:
       period_s: 120.0
       avail_period_s: 30.0
@@ -212,40 +212,40 @@ methods:
   O1_P10:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Orbi.link profile P10
+    description: Historical Exp2 ΔOPSPF profile P10
     params: {period_s: 7.5, avail_period_s: 7.5, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.010}}
   O1_P30:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Orbi.link profile P30
+    description: Historical Exp2 ΔOPSPF profile P30
     params: {period_s: 15.0, avail_period_s: 15.0, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.030}}
   O1_P60:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Orbi.link profile P60
+    description: Historical Exp2 ΔOPSPF profile P60
     params: {period_s: 30.0, avail_period_s: 30.0, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.060}}
   O1_P90:
     protocol: orbilink
     status: proposed
-    description: Exp2 Orbi.link profile P90; theta 90 ms, T = 45 s at N=48
+    description: Exp2 ΔOPSPF profile P90; theta 90 ms, T = 45 s at N=48
     params: {period_s: 45.0, avail_period_s: 45.0, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.090}}
   O3_P10:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Adaptive Orbi.link P10; not equivalent to current scaled O3
+    description: Historical Exp2 Adaptive ΔOPSPF P10; not equivalent to current scaled O3
     params: {period_s: 7.5, avail_period_s: 7.5, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.010, w_ref_s: 0.013374362527278517, theta_max_s: 0.030, period0_s: 7.5}}
   O3_P30:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Adaptive Orbi.link P30; not equivalent to current scaled O3
+    description: Historical Exp2 Adaptive ΔOPSPF P30; not equivalent to current scaled O3
     params: {period_s: 15.0, avail_period_s: 15.0, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.030, w_ref_s: 0.013374362527278517, theta_max_s: 0.090, period0_s: 15.0}}
   O3_P60:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Adaptive Orbi.link P60; not equivalent to current scaled O3
+    description: Historical Exp2 Adaptive ΔOPSPF P60; not equivalent to current scaled O3
     params: {period_s: 30.0, avail_period_s: 30.0, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.060, w_ref_s: 0.013374362527278517, theta_max_s: 0.180, period0_s: 30.0}}
   O3_P90:
     protocol: orbilink
     status: proposed
-    description: Exp2 Adaptive Orbi.link P90; theta 90 ms, T = 45 s at N=48
+    description: Exp2 Adaptive ΔOPSPF P90; theta 90 ms, T = 45 s at N=48
     params: {period_s: 45.0, avail_period_s: 45.0, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.090, w_ref_s: 0.013374362527278517, theta_max_s: 0.270, period0_s: 45.0}}

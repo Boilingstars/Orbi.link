@@ -1,6 +1,6 @@
 # Exp0 scale-threshold
 
-Диагностика масштабируемого порога Adaptive Orbi.link. Итоговое усреднение только при трёх seeds.
+Диагностика масштабируемого порога Adaptive ΔOPSPF. Итоговое усреднение только при трёх seeds.
 
 ## Reference weights
 

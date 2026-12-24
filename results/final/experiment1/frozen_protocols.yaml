@@ -92,7 +92,7 @@ methods:
   O1:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, fixed threshold
+    description: ΔOPSPF, fixed threshold
     params:
       period_s: 5.0
       expiry_factor: 3.0
@@ -102,7 +102,7 @@ methods:
   O2:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, adaptive threshold
+    description: ΔOPSPF, adaptive threshold
     params:
       period_s: 5.0
       expiry_factor: 3.0
@@ -119,7 +119,7 @@ methods:
   O3:
     protocol: orbilink
     status: proposed
-    description: Orbi.link Exp3, scaled forecast threshold, fixed 120 s weight period,
+    description: ΔOPSPF Exp3, scaled forecast threshold, fixed 120 s weight period,
       no live-ISL confirm
     params:
       period_s: 120.0
@@ -136,7 +136,7 @@ methods:
   O3_legacy:
     protocol: orbilink
     status: proposed
-    description: Exp0 control; Exp3 Adaptive Orbi.link with the fixed RF reference
+    description: Exp0 control; Exp3 Adaptive ΔOPSPF with the fixed RF reference
       weight
     params:
       period_s: 120.0
@@ -152,7 +152,7 @@ methods:
   O3_norm_a0:
     protocol: orbilink
     status: proposed
-    description: Exp0 Adaptive Orbi.link with N-specific nominal reference weight,
+    description: Exp0 Adaptive ΔOPSPF with N-specific nominal reference weight,
       alpha=0
     params:
       period_s: 120.0
@@ -171,7 +171,7 @@ methods:
   O3_norm_a05:
     protocol: orbilink
     status: proposed
-    description: Exp0 Adaptive Orbi.link with N-specific nominal reference weight,
+    description: Exp0 Adaptive ΔOPSPF with N-specific nominal reference weight,
       alpha=0.5
     params:
       period_s: 120.0
@@ -271,7 +271,7 @@ methods:
   O1_P10:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Orbi.link profile P10
+    description: Historical Exp2 ΔOPSPF profile P10
     params:
       period_s: 7.5
       avail_period_s: 7.5
@@ -282,7 +282,7 @@ methods:
   O1_P30:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Orbi.link profile P30
+    description: Historical Exp2 ΔOPSPF profile P30
     params:
       period_s: 15.0
       avail_period_s: 15.0
@@ -293,7 +293,7 @@ methods:
   O1_P60:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Orbi.link profile P60
+    description: Historical Exp2 ΔOPSPF profile P60
     params:
       period_s: 30.0
       avail_period_s: 30.0
@@ -304,7 +304,7 @@ methods:
   O3_P10:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Adaptive Orbi.link P10; not equivalent to current
+    description: Historical Exp2 Adaptive ΔOPSPF P10; not equivalent to current
       scaled O3
     params:
       period_s: 7.5
@@ -319,7 +319,7 @@ methods:
   O3_P30:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Adaptive Orbi.link P30; not equivalent to current
+    description: Historical Exp2 Adaptive ΔOPSPF P30; not equivalent to current
       scaled O3
     params:
       period_s: 15.0
@@ -334,7 +334,7 @@ methods:
   O3_P60:
     protocol: orbilink
     status: proposed
-    description: Historical Exp2 Adaptive Orbi.link P60; not equivalent to current
+    description: Historical Exp2 Adaptive ΔOPSPF P60; not equivalent to current
       scaled O3
     params:
       period_s: 30.0

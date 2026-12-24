@@ -42,22 +42,22 @@ OUT_RF_QUALITY = PLOTS / "quality_by_rf_p30_p60_p90.png"
 SERIES = (
     {"method": "B5_P60", "label": "OPSPF-like, θ=60 ms", "color": "#8a8a8a"},
     {"method": "B5_P90", "label": "OPSPF-like, θ=90 ms", "color": "#5c5c5c"},
-    {"method": "O1_P30", "label": "Orbi.link, θ=30 ms", "color": "#c5e2f4"},
-    {"method": "O1_P60", "label": "Orbi.link, θ=60 ms", "color": "#5aa3d6"},
-    {"method": "O1_P90", "label": "Orbi.link, θ=90 ms", "color": "#2f6f9f"},
-    {"method": "O3_P30", "label": "Adaptive Orbi.link, θ=30 ms", "color": "#7eb6e0"},
-    {"method": "O3_P60", "label": "Adaptive Orbi.link, θ=60 ms", "color": "#2f7fbf"},
-    {"method": "O3_P90", "label": "Adaptive Orbi.link, θ=90 ms", "color": "#0b4f8a"},
+    {"method": "O1_P30", "label": "ΔOPSPF, θ=30 ms", "color": "#c5e2f4"},
+    {"method": "O1_P60", "label": "ΔOPSPF, θ=60 ms", "color": "#5aa3d6"},
+    {"method": "O1_P90", "label": "ΔOPSPF, θ=90 ms", "color": "#2f6f9f"},
+    {"method": "O3_P30", "label": "Adaptive ΔOPSPF, θ=30 ms", "color": "#7eb6e0"},
+    {"method": "O3_P60", "label": "Adaptive ΔOPSPF, θ=60 ms", "color": "#2f7fbf"},
+    {"method": "O3_P90", "label": "Adaptive ΔOPSPF, θ=90 ms", "color": "#0b4f8a"},
 )
 COMBINED_SERIES = (
     {"method": "B5_P60", "label": "OPSPF-like, θ=60 ms", "color": "#e8b44a"},
     {"method": "B5_P90", "label": "OPSPF-like, θ=90 ms", "color": "#c4922e"},
-    {"method": "O1_P30", "label": "Orbi.link, θ=30 ms", "color": "#c5e2f4"},
-    {"method": "O1_P60", "label": "Orbi.link, θ=60 ms", "color": "#5aa3d6"},
-    {"method": "O1_P90", "label": "Orbi.link, θ=90 ms", "color": "#2f6f9f"},
-    {"method": "O3_P30", "label": "Adaptive Orbi.link, θ=30 ms", "color": "#7eb6e0"},
-    {"method": "O3_P60", "label": "Adaptive Orbi.link, θ=60 ms", "color": "#2f7fbf"},
-    {"method": "O3_P90", "label": "Adaptive Orbi.link, θ=90 ms", "color": "#0b4f8a"},
+    {"method": "O1_P30", "label": "ΔOPSPF, θ=30 ms", "color": "#c5e2f4"},
+    {"method": "O1_P60", "label": "ΔOPSPF, θ=60 ms", "color": "#5aa3d6"},
+    {"method": "O1_P90", "label": "ΔOPSPF, θ=90 ms", "color": "#2f6f9f"},
+    {"method": "O3_P30", "label": "Adaptive ΔOPSPF, θ=30 ms", "color": "#7eb6e0"},
+    {"method": "O3_P60", "label": "Adaptive ΔOPSPF, θ=60 ms", "color": "#2f7fbf"},
+    {"method": "O3_P90", "label": "Adaptive ΔOPSPF, θ=90 ms", "color": "#0b4f8a"},
 )
 
 BASELINE = "B5_P60"

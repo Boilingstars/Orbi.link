@@ -29,7 +29,7 @@ METHODS = (
     {"method": "B4", "label": "Predictive SPF", "color": "#c0c0c0", "marker": "s"},
     {"method": "B5", "label": "OPSPF-like", "color": "#e07a2f", "marker": "^"},
     {"method": "B6", "label": "LoFi", "color": "#7b4ea3", "marker": "D"},
-    {"method": "O3", "label": "Adaptive Orbi.link", "color": "#0b4f8a", "marker": "v"},
+    {"method": "O3", "label": "Adaptive ΔOPSPF", "color": "#0b4f8a", "marker": "v"},
 )
 
 PANELS = (

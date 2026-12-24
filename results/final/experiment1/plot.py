@@ -1,6 +1,6 @@
 """Build Exp1 O3 threshold curves from results.csv.
 
-X is the Adaptive Orbi.link threshold. The left axis is PDR or stretch
+X is the Adaptive ΔOPSPF threshold. The left axis is PDR or stretch
 violation; the right axis is control traffic. Traffic curves are dashed
 and keep the same colour as the matching N. B5 is not drawn.
 The stretch figure is a 2x2 grid, one panel per constellation size.

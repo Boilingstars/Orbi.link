@@ -79,7 +79,7 @@ methods:
   O1:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, fixed threshold
+    description: ΔOPSPF, fixed threshold
     params:
       period_s: 5.0
       expiry_factor: 3.0
@@ -89,7 +89,7 @@ methods:
   O2:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, adaptive threshold
+    description: ΔOPSPF, adaptive threshold
     params:
       period_s: 5.0
       expiry_factor: 3.0
@@ -106,7 +106,7 @@ methods:
   O3:
     protocol: orbilink
     status: proposed
-    description: Orbi.link, adaptive threshold and period
+    description: ΔOPSPF, adaptive threshold and period
     params:
       period_s: 5.0
       expiry_factor: 3.0

@@ -93,7 +93,7 @@ control_traffic_bps_per_node, control_packets_tx_per_s, control_overhead_ratio` 
 Счётчики рассылки: `updates_initiated_per_s, records_initiated_per_s, forwarded_update_copies,
 retransmissions, duplicate_updates, lost_updates` (исчерпаны повторы), `abandoned_updates_link_down`,
 `hello_packets, ack_packets, control_dropped_packets, control_not_sent, rerouted_on_detection, loop_revisits`.
-Orbi.link: `orbi_weight_clamped` (поднято до `d~/c`), `orbi_weight_fallback`, `orbi_incompatible_version`.
+ΔOPSPF: `orbi_weight_clamped` (поднято до `d~/c`), `orbi_weight_fallback`, `orbi_incompatible_version`.
 
 ### Маршруты (снимки)
 

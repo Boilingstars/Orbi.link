@@ -1,4 +1,4 @@
-"""O1/O2: Orbi.link, forecast on board plus flooded residuals of owned ISLs.
+"""O1/O2: ΔOPSPF, forecast on board plus flooded residuals of owned ISLs.
 
 Owner side, for every owned ISL at every local measurement:
 

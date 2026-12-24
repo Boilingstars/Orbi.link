@@ -1,0 +1,30 @@
+{
+  "tape_hash": "61946283bb16b511",
+  "scenario_id": "isl_30s_N48",
+  "seed": 201,
+  "traffic": {
+    "seed": 201,
+    "n": 48,
+    "lambda_node_pkt_s": 57.913904734138626,
+    "gen_end_s": 240.0,
+    "burst_multiplier": 1.0,
+    "burst_period_s": 10.0,
+    "profile": "uniform",
+    "hotspot_fraction": 0.5,
+    "hotspots": [],
+    "chunk_s": 10.0,
+    "fragment": 0
+  },
+  "expected_packets": 667168.182537277,
+  "isl_failure_intervals": 1,
+  "sat_failure_intervals": 0,
+  "interference_episodes": 0,
+  "lambda_node_pkt_s": 57.913904734138626,
+  "offered_load_bps": 31757205.488774385,
+  "rho": 0.1,
+  "reference_sum_capacity_bps": 1357001156.5238698,
+  "reference_mean_hops": 4.273049645390071,
+  "packet_bits": 11424,
+  "gen_end_s": 240.0,
+  "t_end_s": 245.0
+}

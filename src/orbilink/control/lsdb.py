@@ -2,7 +2,7 @@
 
 ``RouterLsdb`` keeps the newest router-LSA per author (B1-B3): the author's full set
 of live outgoing ISLs. ``EdgeLsdb`` keeps the newest record per directed ISL from its
-owner (B5/B6/B8 absolute states, Orbi.link residuals). "Newest" is the (epoch, seq)
+owner (B5/B6/B8 absolute states, ΔOPSPF residuals). "Newest" is the (epoch, seq)
 order of the owner, so a late or duplicated message can never roll state back.
 Expiry and prediction-interval checks belong to the protocol that reads the record.
 """
