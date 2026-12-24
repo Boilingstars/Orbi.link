@@ -204,6 +204,11 @@ methods:
     status: baseline
     description: Exp2 B5 matched to O3_P60; theta 60 ms, Tref 60 s, T = 30 s at N=48
     params: {weight_threshold_s: 0.060, weight_period_s: 30.0, weight_validity_s: 90.0, avail_refresh_s: 30.0}
+  B5_P90:
+    protocol: predictive_ls
+    status: baseline
+    description: Exp2 B5 matched to O3_P90; theta 90 ms, Tref 90 s, T = 45 s at N=48
+    params: {weight_threshold_s: 0.090, weight_period_s: 45.0, weight_validity_s: 135.0, avail_refresh_s: 45.0}
   O1_P10:
     protocol: orbilink
     status: proposed
@@ -219,6 +224,11 @@ methods:
     status: proposed
     description: Historical Exp2 Orbi.link profile P60
     params: {period_s: 30.0, avail_period_s: 30.0, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.060}}
+  O1_P90:
+    protocol: orbilink
+    status: proposed
+    description: Exp2 Orbi.link profile P90; theta 90 ms, T = 45 s at N=48
+    params: {period_s: 45.0, avail_period_s: 45.0, expiry_factor: 3.0, threshold: {kind: fixed, theta_s: 0.090}}
   O3_P10:
     protocol: orbilink
     status: proposed
@@ -234,3 +244,8 @@ methods:
     status: proposed
     description: Historical Exp2 Adaptive Orbi.link P60; not equivalent to current scaled O3
     params: {period_s: 30.0, avail_period_s: 30.0, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.060, w_ref_s: 0.013374362527278517, theta_max_s: 0.180, period0_s: 30.0}}
+  O3_P90:
+    protocol: orbilink
+    status: proposed
+    description: Exp2 Adaptive Orbi.link P90; theta 90 ms, T = 45 s at N=48
+    params: {period_s: 45.0, avail_period_s: 45.0, expiry_factor: 3.0, threshold: {kind: scaled, theta0_s: 0.090, w_ref_s: 0.013374362527278517, theta_max_s: 0.270, period0_s: 45.0}}

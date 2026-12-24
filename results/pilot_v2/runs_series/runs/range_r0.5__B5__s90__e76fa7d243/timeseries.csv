@@ -1,5 +1,0 @@
-t_s,phase,stretch_violation_eps0.1,stretch_samples,jaccard_mean,control_traffic_bps,delivered_cohort,queue_bits_mean,active_directed_isl
-10.0004,measure,0.921875,128,1,12351.5,0,880304,332
-15.1725,measure,0.898438,128,1,4.74386e+07,79507,1.19934e+06,332
-20.0293,measure,0.890625,128,1,5.08969e+07,164088,1.1692e+06,332
-25.226,measure,0.953125,128,1,5.30024e+07,254687,1.35325e+06,332

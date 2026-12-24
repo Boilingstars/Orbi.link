@@ -36,7 +36,7 @@ series:
           - {start_frac: 0.3, duration_s: 1.0, pick: active}
 """
 
-SERIES_FILES = ("manifest.json", "runs.csv", "aggregate.csv", "control_breakdown.csv", "events.csv", "metrics_timeseries.csv", "summary.md")
+SERIES_FILES = ("manifest.json", "runs.csv", "results.csv", "control_breakdown.csv", "events.csv", "metrics_timeseries.csv", "summary.md")
 
 
 @pytest.fixture
@@ -53,7 +53,9 @@ def test_campaign_writes_every_artifact_and_resumes(tiny_configs, tmp_path):
     assert first["failed"] == 0
 
     # Series tables, one row per run, and the per-run files.
-    series = out / "tiny" / "smoke"
+    run_dirs = sorted((out / "runs").glob("tiny_smoke_*"))
+    assert len(run_dirs) == 1
+    series = run_dirs[0] / "tiny" / "smoke"
     for name in SERIES_FILES:
         assert (series / name).exists(), name
 
@@ -78,11 +80,13 @@ def test_campaign_writes_every_artifact_and_resumes(tiny_configs, tmp_path):
 def test_dry_run_writes_manifest_without_runs(tiny_configs, tmp_path):
     out = tmp_path / "results"
     result = run_campaign(name="tiny", profile="full", out_root=out, configs=tiny_configs, dry_run=True)
-    manifest = read_json(out / "tiny" / "full" / "manifest.json")
+    run_dirs = sorted((out / "runs").glob("tiny_full_*"))
+    assert len(run_dirs) == 1
+    manifest = read_json(run_dirs[0] / "tiny" / "full" / "manifest.json")
     assert manifest["dry_run"] is True
     assert manifest["counts"]["runs"] == 6
     assert manifest["estimate"]["cpu_hours"] > 0
-    assert not (out / "tiny" / "full" / "runs").exists()
+    assert not (run_dirs[0] / "tiny" / "full" / "runs").exists()
     assert "dry-run" in result["summary_line"]
 
 
@@ -94,7 +98,9 @@ def test_full_series_refuses_missing_or_smoke_frozen_file(tiny_configs, tmp_path
     # Dry-run plans the series without a frozen file and writes no runs.
     planned = run_campaign(name="tinyfrozen", profile="full", out_root=out, configs=tiny_configs, dry_run=True)
     assert planned["failed"] == 0
-    assert not (out / "tinyfrozen" / "full" / "runs").exists()
+    run_dirs = sorted((out / "runs").glob("tinyfrozen_full_*"))
+    assert len(run_dirs) == 1
+    assert not (run_dirs[0] / "tinyfrozen" / "full" / "runs").exists()
 
     with pytest.raises(ConfigError):
         run_campaign(name="tinyfrozen", profile="full", out_root=out, configs=tiny_configs)

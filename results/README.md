@@ -7,25 +7,21 @@
 
 ```text
 results/
-  campaign_manifest.json            статус каждой серии и профиля, хеш исходников
-  tapes/<tape_hash>.json|.npz       лента событий: определение трафика, отказы, помехи, ошибка орбиты
-  validation/<profile>/             диагностика группировок
-    constellations.csv              одна строка на N
-    topology_timeseries.csv         ряды по времени для каждого N
-    report.md                       PASS/FAIL и таблица
-  <experiment>/<profile>/           серия: exp1, exp7-pilot, exp6, exp3, exp2, exp7-final, exp4, sensitivity
-    manifest.json                   план прогонов, оценка ресурсов, окружение, фильтры, untuned
-    runs.csv                        одна строка на запланированный прогон (ok / failed / missing)
-    aggregate.csv                   агрегаты по seed для (phase, scenario, series, level, n, method, protocol_config_id)
-    control_breakdown.csv           служебный трафик по типам сообщений, все прогоны
-    events.csv                      отказы и трекеры сходимости, все прогоны
-    metrics_timeseries.csv          ряды по снимкам, все прогоны
-    summary.md                      сводка на русском; для exp1 — вердикт скрининга
-    runs/<run_id>/                  metrics.json, status.json, control.csv, events.csv, timeseries.csv
-    logs/<run_id>.log               старт, итог, traceback при ошибке
-  exp6/<profile>/                   дополнительно: hyperparameter_candidates.csv, feasible_candidates.csv,
-                                    selection_report.md, frozen_protocols.yaml
+  README.md                         этот словарь
+  final/                            полная история экспериментов и текущие графики статьи
+    experimentN/                    таблицы, plot.py и папка plots одного эксперимента
+      results.csv                   агрегаты по seed; не только точки текущих графиков
+      runs.csv                      одна строка на завершённый прогон, если seed-уровень сохранился
+      plot.py                       графики по строкам chart=1
+      plots/                        PNG этого эксперимента
+    experiment6/                    калибровка гиперпараметров
+    pilot/                          короткий пилот модели
+    validation/                     диагностика группировок
+  runs/                             новые прогоны
+    <experiment>_<code>_<YYYYMMDD>_<HHMMSS>/
 ```
+
+`results/final/` хранит всю полезную историю: разные нагрузки, пороги, seed, размеры группировки и сценарии. Столбцы `campaign`, `variant` и `chart` отмечают исходную кампанию, набор параметров и текущий набор для графиков. Новый прогон пишется в `results/runs/` и подписывается меткой эксперимента, кодовым словом, датой и временем.
 
 `run_id = <scenario>__<method>__s<seed>__<10 символов хеша>`. Хеш покрывает версию исходников,
 конфиги, сценарий, параметры метода, seed, профиль и окна. Каталог прогона вне текущего манифеста
@@ -138,7 +134,7 @@ forecast_link_changes, unplanned_link_changes`.
 времени на операцию), `spf_per_s_per_node, forecast_single_node_s, logical_memory_bytes_per_node,
 peak_rss_bytes, wall_clock_s, events_processed, sim_time_s`.
 
-## `aggregate.csv`
+## `results.csv`
 
 Для каждой метрики `m`: `m__n` (число прогонов со значением), `m__mean, m__median`, и при ≥ 2 конечных
 значениях — `m__std, m__ci95_low, m__ci95_high` (t-распределение Стьюдента). `m__inf_runs` — число прогонов

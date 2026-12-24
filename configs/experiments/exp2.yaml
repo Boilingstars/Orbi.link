@@ -1,11 +1,11 @@
 # Exp2 — parameter choice on the current B5/O1/O3 profiles.
-# Research measure is 180 s. Historical 60 s archives stay in legacy/exp2.
+# Research measure is 180 s.
 # Rho grid matches Exp3; RF stays a k-sweep at rho=0.7.
 name: exp2
 stage: choice
-description: Выбор параметров, N=48, окна 30/180/5 с, seeds 204, 206, 207, rho 0.1–0.9 и RF k.
+description: Выбор параметров, N=48, окна 30/180/5 с, seeds 204, 206, 207, rho 0.1–0.9 и RF k, пороги 60 и 90 мс.
 requires_frozen: false
-methods: [B5_balanced, B5_P30, B5_P60, O1_P10, O1_P30, O1_P60, O3_P10, O3_P30, O3_P60]
+methods: [B5_balanced, B5_P30, B5_P60, B5_P90, O1_P10, O1_P30, O1_P60, O1_P90, O3_P10, O3_P30, O3_P60, O3_P90]
 seeds:
   smoke: [204]
   research: [204, 206, 207]
@@ -17,13 +17,6 @@ profiles:
 scenario_defaults:
   radio: nominal
   burst_period_s: 10.0
-legacy:
-  source_hash: cb56ba7db8db9f2f
-  o3_revision: fixed_t3
-  avail_period_equals_weight_period: true
-  confirm_live_availability: true
-  n_ref: 96
-  period_rule: T(N) = Tref * N / 96
 series:
   - id: uniform
     sizes: [48]

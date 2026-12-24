@@ -8,12 +8,12 @@
 # synthetic graph in tests (tests/integration/test_flooding.py), not here.
 name: exp4
 stage: final
-description: Отказы и переключения, N=48, 96 и 128, фиксированная умеренная нагрузка.
+description: Отказы и переключения, N=48, 96 и 128, seeds 200–202, фиксированная умеренная нагрузка.
 requires_frozen: true
 methods: [B3, B4, B5, B6, O3]
 seeds:
   smoke: [200]
-  research: [200]   # [200, 201, 202]
+  research: [200, 201, 202]
   full: [200, 201, 202]
 profiles:
   smoke: {warmup_s: 2.0, measure_s: 12.0, drain_s: 2.0, sizes: [48], levels: [isl_5s, planned]}
@@ -22,6 +22,15 @@ profiles:
 scenario_defaults:
   radio: rf
   rho: 0.3
+# Per-N B5/O3 thresholds. N=48 keeps the Exp3 60 ms point. N=128 O3 uses the Exp0
+# formula with alpha=0.5; B5 stays at 60 ms, as in that diagnostic.
+sweep:
+  by_n:
+    96:
+      B5: {weight_threshold_s: 0.120}
+      O3: {theta0_s: 0.120, theta_max_s: 0.360}
+    128:
+      O3: {scale_alpha: 0.5, scale_n_ref: 96, w_ref_mode: nominal_median}
 series:
   - id: single_isl
     sizes: [48, 96, 128]

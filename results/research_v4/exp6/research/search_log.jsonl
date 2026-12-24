@@ -1,4 +1,0 @@
-{"family": "B3_threshold", "candidate": "B3_threshold#000", "stage": "full", "objective": 99097.25398148148, "violation": 0.009765625, "complete": true, "feasible": true, "elapsed_s": 379.40180248100296}
-{"family": "B3_threshold", "candidate": "B3_threshold#001", "stage": "full", "objective": 88252.46157407407, "violation": 0.009635416666666667, "complete": true, "feasible": true, "elapsed_s": 379.40231521500027}
-{"family": "B3_threshold", "candidate": "B3_threshold#002", "stage": "full", "objective": 26291.92101851852, "violation": 0.01015625, "complete": true, "feasible": true, "elapsed_s": 625.0551681079996}
-{"family": "B3_threshold", "candidate": "B3_threshold#003", "stage": "full", "objective": 15275.436296296297, "violation": 0.010286458333333333, "complete": true, "feasible": true, "elapsed_s": 625.055698780001}

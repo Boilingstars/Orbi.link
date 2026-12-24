@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 
 from orbilink.config import ProfileTiming, ScenarioConfig, config_dir, load_sim
-from orbilink.experiments import Campaign, Context, RunSpec, _execute_run, _write_progress
+from orbilink.experiments import Campaign, Context, RunSpec, _execute_run, _write_progress, labeled_run_root
 from orbilink.provenance import source_hash, stable_hash, write_json
 
 RULE = {
@@ -32,9 +32,9 @@ RULE = {
 }
 
 
-def run_pilot(*, out_root: Path, configs: Path | None = None, jobs: int = 1) -> dict:
+def run_pilot(*, out_root: Path, configs: Path | None = None, jobs: int = 1, code: str = "pilot") -> dict:
     configs = Path(configs) if configs else config_dir()
-    out_root = Path(out_root)
+    out_root = labeled_run_root(Path(out_root), "pilot", code)
     out_root.mkdir(parents=True, exist_ok=True)
     rule_path = out_root / "selection_rule.json"
     write_json(rule_path, RULE)

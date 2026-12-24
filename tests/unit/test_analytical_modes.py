@@ -91,7 +91,7 @@ def test_research_plan_counts_without_exp6(tmp_path: Path):
         campaign = Campaign(name, "research", tmp_path, CONFIGS, protocols, None, None, None, None, False, 1, dry_run=True)
         counts[name] = len(campaign.plan())
 
-    assert counts == {"exp1": 132, "exp0": 80, "exp3": 300, "exp2": 540, "exp4": 90}
+    assert counts == {"exp1": 192, "exp0": 80, "exp3": 300, "exp2": 720, "exp4": 270}
 
 
 def test_research_queue_refuses_missing_choice(tmp_path: Path, capsys):

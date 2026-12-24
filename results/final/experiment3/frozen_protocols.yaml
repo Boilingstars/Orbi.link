@@ -1,0 +1,452 @@
+flooding:
+  ack_timeout_s: 0.2
+  max_retries: 3
+  default_hop_limit: 64
+  dedup_window: 64
+methods:
+  B1:
+    protocol: min_hop
+    status: baseline
+    description: Minimum-Hop SPF on LSA-learned availability (shared with B3, no weights)
+    params:
+      refresh_s: 30.0
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+  B2:
+    protocol: distance_spf
+    status: baseline
+    description: Distance-SPF, LSA availability and catalog length d~/c
+    params:
+      refresh_s: 30.0
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+  B3:
+    protocol: link_state
+    status: baseline
+    description: OSPF-like Link-State matched to Exp3 B5 weight threshold and refresh
+    params:
+      refresh_s: 120.0
+      weight_threshold_s: 0.06
+      min_ls_interval_s: 0.5
+      max_age_s: 360.0
+    tuned: true
+  B3_threshold:
+    protocol: link_state
+    status: baseline
+    description: OSPF-like Link-State, event threshold on absolute weights plus refresh
+    params:
+      refresh_s: 30.0
+      weight_threshold_s: 0.002
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+  B3_periodic:
+    protocol: link_state
+    status: baseline
+    description: OSPF-like Link-State, periodic absolute weights, availability events
+    params:
+      refresh_s: 30.0
+      periodic_s: 5.0
+      weight_threshold_s: null
+      min_ls_interval_s: 0.5
+      max_age_s: 120.0
+  B4:
+    protocol: predictive_spf
+    status: baseline
+    description: Predictive SPF, shared forecast, own links measured, no flooding
+    params: {}
+    tuned: true
+  B5:
+    protocol: predictive_ls
+    status: baseline
+    description: Predictive Link-State, flooded unplanned availability and absolute
+      weights
+    params:
+      weight_threshold_s: 0.06
+      weight_period_s: 120.0
+      weight_validity_s: 360.0
+      avail_refresh_s: 30.0
+    tuned: true
+  B6:
+    protocol: lofi
+    status: baseline
+    description: LoFi-like, weight changes within a hop limit, unplanned loss global
+    params:
+      weight_threshold_s: 0.005
+      weight_hop_limit: 2
+      weight_validity_s: 15.0
+      avail_refresh_s: 30.0
+    tuned: true
+  B7:
+    protocol: oracle
+    status: oracle
+    description: Oracle, true snapshot of its own run, no synchronization cost
+    params: {}
+  B8:
+    protocol: satnet_ospf_like
+    status: baseline
+    description: SatNet-OSPF-like, forecast planned switches, fast unplanned detection
+    params:
+      detect_down_delay_s: 0.05
+      hello_interval_s: 0.2
+      avail_refresh_s: 30.0
+  O1:
+    protocol: orbilink
+    status: proposed
+    description: Orbi.link, fixed threshold
+    params:
+      period_s: 5.0
+      expiry_factor: 3.0
+      threshold:
+        kind: fixed
+        theta_s: 0.001
+  O2:
+    protocol: orbilink
+    status: proposed
+    description: Orbi.link, adaptive threshold
+    params:
+      period_s: 5.0
+      expiry_factor: 3.0
+      threshold:
+        kind: adaptive
+        theta0_s: 0.001
+        alpha: 1.0
+        beta: 1.0
+        gamma: 1.0
+        theta_min_s: 0.0
+        theta_max_s: 0.03
+        feature_interval_s: 1.0
+        ema_tau_s: 5.0
+  O3:
+    protocol: orbilink
+    status: proposed
+    description: Orbi.link Exp3, scaled forecast threshold, fixed 120 s weight period,
+      no live-ISL confirm
+    params:
+      period_s: 120.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      confirm_live_availability: false
+      threshold:
+        kind: scaled
+        theta0_s: 0.06
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.18
+        period0_s: 120.0
+    tuned: true
+  O3_legacy:
+    protocol: orbilink
+    status: proposed
+    description: Exp0 control; Exp3 Adaptive Orbi.link with the fixed RF reference
+      weight
+    params:
+      period_s: 120.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      confirm_live_availability: false
+      threshold:
+        kind: scaled
+        theta0_s: 0.06
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.18
+        period0_s: 120.0
+  O3_norm_a0:
+    protocol: orbilink
+    status: proposed
+    description: Exp0 Adaptive Orbi.link with N-specific nominal reference weight,
+      alpha=0
+    params:
+      period_s: 120.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      confirm_live_availability: false
+      scale_alpha: 0.0
+      scale_n_ref: 96
+      w_ref_mode: nominal_median
+      threshold:
+        kind: scaled
+        theta0_s: 0.06
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.18
+        period0_s: 120.0
+  O3_norm_a05:
+    protocol: orbilink
+    status: proposed
+    description: Exp0 Adaptive Orbi.link with N-specific nominal reference weight,
+      alpha=0.5
+    params:
+      period_s: 120.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      confirm_live_availability: false
+      scale_alpha: 0.5
+      scale_n_ref: 96
+      w_ref_mode: nominal_median
+      threshold:
+        kind: scaled
+        theta0_s: 0.06
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.18
+        period0_s: 120.0
+  B3_precise:
+    protocol: link_state
+    status: baseline
+    description: B3 analytical precise mode; parameters are resolved from N
+    params:
+      analytical_family: B3
+      analytical_mode: precise
+  B3_balanced:
+    protocol: link_state
+    status: baseline
+    description: B3 analytical balanced mode; parameters are resolved from N
+    params:
+      analytical_family: B3
+      analytical_mode: balanced
+  B3_economy:
+    protocol: link_state
+    status: baseline
+    description: B3 analytical economy mode; parameters are resolved from N
+    params:
+      analytical_family: B3
+      analytical_mode: economy
+  B5_precise:
+    protocol: predictive_ls
+    status: baseline
+    description: B5 analytical precise mode; parameters are resolved from N
+    params:
+      analytical_family: B5
+      analytical_mode: precise
+  B5_balanced:
+    protocol: predictive_ls
+    status: baseline
+    description: B5 analytical balanced mode; parameters are resolved from N
+    params:
+      analytical_family: B5
+      analytical_mode: balanced
+  B5_economy:
+    protocol: predictive_ls
+    status: baseline
+    description: B5 analytical economy mode; parameters are resolved from N
+    params:
+      analytical_family: B5
+      analytical_mode: economy
+  O3_precise:
+    protocol: orbilink
+    status: proposed
+    description: O3 analytical precise mode; parameters are resolved from N
+    params:
+      analytical_family: O3
+      analytical_mode: precise
+  O3_balanced:
+    protocol: orbilink
+    status: proposed
+    description: O3 analytical balanced mode; parameters are resolved from N
+    params:
+      analytical_family: O3
+      analytical_mode: balanced
+  O3_economy:
+    protocol: orbilink
+    status: proposed
+    description: O3 analytical economy mode; parameters are resolved from N
+    params:
+      analytical_family: O3
+      analytical_mode: economy
+  B5_P30:
+    protocol: predictive_ls
+    status: baseline
+    description: Historical Exp2 B5 profile P30; T = 15 s at N=48
+    params:
+      weight_threshold_s: 0.03
+      weight_period_s: 15.0
+      weight_validity_s: 45.0
+      avail_refresh_s: 15.0
+  B5_P60:
+    protocol: predictive_ls
+    status: baseline
+    description: Exp2 B5 matched to O3_P60; theta 60 ms, Tref 60 s, T = 30 s at N=48
+    params:
+      weight_threshold_s: 0.06
+      weight_period_s: 30.0
+      weight_validity_s: 90.0
+      avail_refresh_s: 30.0
+  B5_P90:
+    protocol: predictive_ls
+    status: baseline
+    description: Exp2 B5 matched to O3_P90; theta 90 ms, Tref 90 s, T = 45 s at N=48
+    params:
+      weight_threshold_s: 0.09
+      weight_period_s: 45.0
+      weight_validity_s: 135.0
+      avail_refresh_s: 45.0
+  O1_P10:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Orbi.link profile P10
+    params:
+      period_s: 7.5
+      avail_period_s: 7.5
+      expiry_factor: 3.0
+      threshold:
+        kind: fixed
+        theta_s: 0.01
+  O1_P30:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Orbi.link profile P30
+    params:
+      period_s: 15.0
+      avail_period_s: 15.0
+      expiry_factor: 3.0
+      threshold:
+        kind: fixed
+        theta_s: 0.03
+  O1_P60:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Orbi.link profile P60
+    params:
+      period_s: 30.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      threshold:
+        kind: fixed
+        theta_s: 0.06
+  O1_P90:
+    protocol: orbilink
+    status: proposed
+    description: Exp2 Orbi.link profile P90; theta 90 ms, T = 45 s at N=48
+    params:
+      period_s: 45.0
+      avail_period_s: 45.0
+      expiry_factor: 3.0
+      threshold:
+        kind: fixed
+        theta_s: 0.09
+  O3_P10:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Adaptive Orbi.link P10; not equivalent to current
+      scaled O3
+    params:
+      period_s: 7.5
+      avail_period_s: 7.5
+      expiry_factor: 3.0
+      threshold:
+        kind: scaled
+        theta0_s: 0.01
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.03
+        period0_s: 7.5
+  O3_P30:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Adaptive Orbi.link P30; not equivalent to current
+      scaled O3
+    params:
+      period_s: 15.0
+      avail_period_s: 15.0
+      expiry_factor: 3.0
+      threshold:
+        kind: scaled
+        theta0_s: 0.03
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.09
+        period0_s: 15.0
+  O3_P60:
+    protocol: orbilink
+    status: proposed
+    description: Historical Exp2 Adaptive Orbi.link P60; not equivalent to current
+      scaled O3
+    params:
+      period_s: 30.0
+      avail_period_s: 30.0
+      expiry_factor: 3.0
+      threshold:
+        kind: scaled
+        theta0_s: 0.06
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.18
+        period0_s: 30.0
+  O3_P90:
+    protocol: orbilink
+    status: proposed
+    description: Exp2 Adaptive Orbi.link P90; theta 90 ms, T = 45 s at N=48
+    params:
+      period_s: 45.0
+      avail_period_s: 45.0
+      expiry_factor: 3.0
+      threshold:
+        kind: scaled
+        theta0_s: 0.09
+        w_ref_s: 0.013374362527278517
+        theta_max_s: 0.27
+        period0_s: 45.0
+frozen_metadata:
+  kind: exp3_fixed
+  source_hash: 2d06fafd1e89452a
+  created_utc: '2026-12-24T11:08:18+00:00'
+  profile: research
+  queue_estimate: ema
+  selection_rule: pilot seeds 204-205 chose theta0=0.060 s and T_weight=120 s; B5/B6
+    taken from results/exp3_pre_b5b6; B3 matches B5 weight refresh
+  selection:
+    B3:
+      candidate: B3
+      status: FIXED
+    B4:
+      candidate: B4
+      status: FIXED
+    B5:
+      candidate: B5
+      status: FIXED
+    B6:
+      candidate: B6
+      status: FIXED
+    O3:
+      candidate: O3
+      status: FIXED
+  untuned_smoke: false
+  calibration_complete: true
+  partial: false
+  protocol_ids:
+  - B3
+  - B4
+  - B5
+  - B6
+  - O3
+  base_methods:
+  - B1
+  - B2
+  - B3
+  - B3_balanced
+  - B3_economy
+  - B3_periodic
+  - B3_precise
+  - B3_threshold
+  - B4
+  - B5
+  - B5_P30
+  - B5_P60
+  - B5_P90
+  - B5_balanced
+  - B5_economy
+  - B5_precise
+  - B6
+  - B7
+  - B8
+  - O1
+  - O1_P10
+  - O1_P30
+  - O1_P60
+  - O1_P90
+  - O2
+  - O3
+  - O3_P10
+  - O3_P30
+  - O3_P60
+  - O3_P90
+  - O3_balanced
+  - O3_economy
+  - O3_legacy
+  - O3_norm_a0
+  - O3_norm_a05
+  - O3_precise

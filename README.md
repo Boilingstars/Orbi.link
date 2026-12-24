@@ -121,20 +121,18 @@ N=48 — схема 6×8 с фазировкой F=1 и выключением �
 
 ```bash
 py -3 -m orbilink validate --profile full                       # диагностика группировок, все N
-py -3 -m orbilink experiment --name exp0 --profile smoke --dry-run
-py -3 -m orbilink queue --profile research --out results/research_v2
-py -3 -m orbilink pilot --jobs 16 --out results/pilot_v2
-py -3 -m orbilink experiment --name exp0 --profile smoke         # скрининг S1–S8, seed 0
-py -3 -m orbilink experiment --name exp1 --profile research --dry-run --protocols results/exp3_v6/frozen_protocols.yaml
-py -3 -m orbilink import-exp2 --legacy legacy --out results/final/experiment2
-py -3 -m orbilink experiment --name exp7-pilot --profile full --dry-run
-py -3 -m orbilink experiment --name exp6 --profile smoke         # калибровка -> frozen_protocols.yaml
-py -3 -m orbilink experiment --name exp3 --profile full --protocols results/exp6/full/frozen_protocols.yaml
+py -3 -m orbilink experiment --name exp0 --profile smoke --dry-run --code smoke
+py -3 -m orbilink queue --profile research --out results
+py -3 -m orbilink pilot --jobs 16 --out results --code pilot
+py -3 -m orbilink experiment --name exp0 --profile smoke --code screening
+py -3 -m orbilink experiment --name exp1 --profile research --dry-run --code threshold --protocols results/final/experiment1/frozen_protocols.yaml
+py -3 -m orbilink experiment --name exp6 --profile smoke --code calibration
+py -3 -m orbilink experiment --name exp3 --profile full --code canonical --protocols results/final/experiment3/frozen_protocols.yaml
 py -3 -m orbilink summarize --results results
 ```
 
 Флаги `experiment`: `--profile smoke|research|full`, `--seed`, `--n`, `--method`, `--scenario` (повторяемые
-фильтры), `--protocols`, `--resume`, `--dry-run`, `--jobs`, `--out`, `--configs`.
+фильтры), `--protocols`, `--resume`, `--dry-run`, `--jobs`, `--out`, `--configs`, `--code`.
 `queue` без `--run` только печатает план. Профиль `research` короче `full` и не подменяет его.
 
 Порядок кампаний: `validate` → `exp0` → `exp1` → `exp7-pilot` → `exp6` (калибровка, пишет
@@ -152,15 +150,17 @@ Seed: скрининг 0; пилот 10–12; калибровка 100–104; в
 
 ```text
 results/
-  campaign_manifest.json
-  tapes/<tape_hash>.{json,npz}
-  validation/<profile>/{constellations.csv, topology_timeseries.csv, report.md}
-  <experiment>/<profile>/
-    manifest.json  runs.csv  aggregate.csv  control_breakdown.csv
-    events.csv  metrics_timeseries.csv  summary.md
-    runs/<run_id>/{metrics.json, status.json, control.csv, events.csv, timeseries.csv}
-    logs/<run_id>.log
-  exp6/<profile>/{hyperparameter_candidates.csv, feasible_candidates.csv, selection_report.md, frozen_protocols.yaml}
+  final/                         архив статьи: results.csv, plot.py, plots/
+  runs/<experiment>_<code>_<YYYYMMDD>_<HHMMSS>/
+    campaign_manifest.json
+    tapes/<tape_hash>.{json,npz}
+    validation/<profile>/{constellations.csv, topology_timeseries.csv, report.md}
+    <experiment>/<profile>/
+      manifest.json  runs.csv  results.csv  control_breakdown.csv
+      events.csv  metrics_timeseries.csv  summary.md
+      runs/<run_id>/{metrics.json, status.json, control.csv, events.csv, timeseries.csv}
+      logs/<run_id>.log
+    exp6/<profile>/{hyperparameter_candidates.csv, feasible_candidates.csv, selection_report.md, frozen_protocols.yaml}
 ```
 
 По сравнению с планом добавлен уровень `<profile>/`, чтобы smoke и full одной серии не

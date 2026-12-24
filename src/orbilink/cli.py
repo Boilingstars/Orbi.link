@@ -33,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--profile", choices=("smoke", "research", "full"), default="full")
     validate.add_argument("--n", type=int, action="append", help="restrict to these sizes")
     validate.add_argument("--out", default="results", help="results root")
+    validate.add_argument("--code", default=None, help="code word used in the run directory label")
     validate.set_defaults(handler=_run_validate)
 
     # One experiment campaign.
@@ -49,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     experiment.add_argument("--jobs", type=int, default=1, help="parallel worker processes")
     experiment.add_argument("--out", default="results", help="results root")
     experiment.add_argument("--configs", default=None, help="configs directory (default: ./configs)")
-    experiment.add_argument("--reuse-from", default=None, help="import matching Exp3 B5/B6 runs from this results root")
+    experiment.add_argument("--code", default=None, help="code word used in the run directory label")
     experiment.set_defaults(handler=_run_experiment)
 
     # Rebuild series tables from per-run outputs.
@@ -72,15 +73,10 @@ def build_parser() -> argparse.ArgumentParser:
     # Short model pilot on seeds 90-91, before a new research series.
     pilot = sub.add_parser("pilot", help="run the short model pilot and freeze the choice")
     pilot.add_argument("--jobs", type=int, default=1)
-    pilot.add_argument("--out", default="results/pilot_v2")
+    pilot.add_argument("--out", default="results")
     pilot.add_argument("--configs", default=None)
+    pilot.add_argument("--code", default="pilot", help="code word used in the run directory label")
     pilot.set_defaults(handler=_run_pilot)
-
-    # Import the already measured historical Exp2 series; does not rerun simulations.
-    import_exp2 = sub.add_parser("import-exp2", help="import legacy Exp2 measurements")
-    import_exp2.add_argument("--legacy", default="legacy", help="legacy archive root")
-    import_exp2.add_argument("--out", default="results/final/experiment2", help="export directory")
-    import_exp2.set_defaults(handler=_run_import_exp2)
 
     return parser
 
@@ -94,6 +90,7 @@ def _run_validate(args) -> int:
         profile=args.profile,
         sizes=args.n,
         out_root=Path(args.out),
+        code=args.code,
     )
     print(report["summary_line"])
     return 0 if report["status"] == "PASS" else 1
@@ -115,7 +112,7 @@ def _run_experiment(args) -> int:
         resume=args.resume,
         dry_run=args.dry_run,
         jobs=args.jobs,
-        reuse_from=args.reuse_from,
+        code=args.code,
     )
     print(status["summary_line"])
     return 0 if status["failed"] == 0 else 1
@@ -124,7 +121,7 @@ def _run_experiment(args) -> int:
 def _run_pilot(args) -> int:
     from orbilink.pilot import run_pilot
 
-    status = run_pilot(out_root=Path(args.out), configs=Path(args.configs) if args.configs else None, jobs=args.jobs)
+    status = run_pilot(out_root=Path(args.out), configs=Path(args.configs) if args.configs else None, jobs=args.jobs, code=args.code)
     print(status["summary_line"])
     return 0 if status["failed"] == 0 else 1
 
@@ -212,14 +209,6 @@ def _run_queue(args) -> int:
             return 1
 
     return 0 if failed == 0 else 1
-
-
-def _run_import_exp2(args) -> int:
-    from orbilink.experiments import import_exp2_legacy
-
-    status = import_exp2_legacy(Path(args.legacy), Path(args.out))
-    print(status["summary_line"])
-    return 0 if status["failed"] == 0 else 1
 
 
 def _run_summarize(args) -> int:

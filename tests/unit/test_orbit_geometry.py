@@ -107,7 +107,8 @@ def test_out_of_range_link_is_unavailable(radio_cfg):
 def test_validation_report_passes_for_smallest_shell(tmp_path):
     result = run_validation(profile="smoke", sizes=[16], out_root=tmp_path)
     assert result["status"] == "PASS", result["failures"]
-    assert (tmp_path / "validation" / "smoke" / "report.md").exists()
+    reports = list((tmp_path / "runs").glob("validate_smoke_*/validation/smoke/report.md"))
+    assert len(reports) == 1
 
 
 def test_sgp4_adapter_returns_leo_radius():

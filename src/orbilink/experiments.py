@@ -8,16 +8,18 @@ profile; ``--resume`` skips runs whose status is ``ok`` under that id.
 
 Layout under ``--out`` (default ``results``):
 
-    campaign_manifest.json
-    tapes/<tape_hash>.json
-    validation/<profile>/{constellations.csv, topology_timeseries.csv, report.md}
-    <experiment>/<profile>/
-        manifest.json  runs.csv  aggregate.csv  control_breakdown.csv
-        events.csv  metrics_timeseries.csv  summary.md
-        runs/<run_id>/{metrics.json, status.json, control.csv, events.csv, timeseries.csv}
-        logs/<run_id>.log
-    exp6/<profile>/{hyperparameter_candidates.csv, feasible_candidates.csv,
-                    selection_report.md, frozen_protocols.yaml}
+    final/                         article archive
+    runs/<experiment>_<code>_<YYYYMMDD>_<HHMMSS>/
+        campaign_manifest.json
+        tapes/<tape_hash>.json
+        validation/<profile>/{constellations.csv, topology_timeseries.csv, report.md}
+        <experiment>/<profile>/
+            manifest.json  runs.csv  results.csv  control_breakdown.csv
+            events.csv  metrics_timeseries.csv  summary.md
+            runs/<run_id>/{metrics.json, status.json, control.csv, events.csv, timeseries.csv}
+            logs/<run_id>.log
+        exp6/<profile>/{hyperparameter_candidates.csv, feasible_candidates.csv,
+                        selection_report.md, frozen_protocols.yaml}
 """
 
 from __future__ import annotations
@@ -85,11 +87,45 @@ BYTES_PER_FLOW = 150
 MIN_SEPARATION_M = 1.0
 
 
+def safe_code_word(code: str) -> str:
+    cleaned = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(code).strip())
+    return cleaned or "run"
+
+
+def labeled_run_root(results_root: Path, experiment: str, code: str, resume: bool = False) -> Path:
+    """Return results/runs/<experiment>_<code>_<date>_<time>, reusing the latest match on resume."""
+    results_root = Path(results_root)
+    runs = results_root / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    prefix = f"{experiment}_{safe_code_word(code)}_"
+    if resume:
+        matches = sorted(path for path in runs.glob(prefix + "*") if path.is_dir())
+        if matches:
+            return matches[-1]
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = runs / f"{prefix}{stamp}"
+    suffix = 2
+    while path.exists():
+        path = runs / f"{prefix}{stamp}_{suffix}"
+        suffix += 1
+
+    path.mkdir(parents=True, exist_ok=True)
+    write_json(path / "run.json", {
+        "experiment": experiment,
+        "code": safe_code_word(code),
+        "started_local": datetime.now().isoformat(timespec="seconds"),
+        "label": path.name,
+    })
+    return path
+
+
 def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | None = None, protocols_path: str | None = None,
                  seeds=None, sizes=None, methods=None, scenarios=None, resume: bool = False, dry_run: bool = False,
-                 jobs: int = 1, reuse_from=None) -> dict:
-    campaign = Campaign(name, profile, Path(out_root), configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
-                        dry_run=dry_run, reuse_from=reuse_from)
+                 jobs: int = 1, code: str | None = None) -> dict:
+    run_root = labeled_run_root(Path(out_root), name, code or profile, resume=resume)
+    campaign = Campaign(name, profile, run_root, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
+                        dry_run=dry_run)
     if dry_run:
         return campaign.dry_run()
 
@@ -97,78 +133,6 @@ def run_campaign(*, name: str, profile: str, out_root: Path, configs: Path | Non
 
 
 EXP3_PRIORITY = ("U0.3_N48", "BU0.3_N96", "BU0.3_N128", "RF3_N128", "H0.7_N128")
-EXP3_REUSE_METHODS = ("B5", "B6")
-EXP3_NEW_METHODS = ("B3", "B4", "O3")
-
-
-EXP0_TOLERANCE = {
-    "pdr": ("pp", 0.5),
-    "delay_mean_ms": ("rel", 0.05),
-    "delay_p95_ms": ("rel", 0.10),
-    "stretch_mean": ("rel", 0.02),
-    "stretch_violation_eps0.1": ("pp", 0.5),
-    "control_traffic_bps": ("rel", 0.05),
-    "updates_initiated": ("rel", 0.05),
-}
-
-
-def _write_exp0_pairs(out_root: Path, profile: str) -> None:
-    packet_path = out_root / "exp0" / profile / "runs.csv"
-    hybrid_path = out_root / "exp0" / f"{profile}_hybrid" / "runs.csv"
-    packet_rows = {(r.get("scenario"), r.get("method")): r for r in read_csv(packet_path)} if packet_path.exists() else {}
-    hybrid_rows = read_csv(hybrid_path) if hybrid_path.exists() else []
-    rows = []
-    for row in hybrid_rows:
-        ref = packet_rows.get((row.get("scenario"), row.get("method")), {})
-        for metric, (kind, limit) in EXP0_TOLERANCE.items():
-            packet_v = _as_float(ref.get(metric))
-            hybrid_v = _as_float(row.get(metric))
-            sample = row.get("delivered") or row.get("generated")
-            status, delta, reason = _pair_status(packet_v, hybrid_v, kind, limit, sample)
-            rows.append({
-                "scenario": row.get("scenario"),
-                "method": row.get("method"),
-                "metric": metric,
-                "packet": packet_v,
-                "hybrid": hybrid_v,
-                "delta": delta,
-                "tolerance": limit,
-                "sample": sample,
-                "status": status,
-                "reason": reason,
-            })
-
-    write_csv(out_root / "exp0" / profile / "paired_comparison.csv", rows)
-
-
-def _as_float(value):
-    if value in (None, "", "NA", "null"):
-        return None
-
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _pair_status(packet_v, hybrid_v, kind: str, limit: float, sample) -> tuple[str, float | None, str]:
-    if packet_v is None or hybrid_v is None:
-        return "inconclusive", None, "missing metric; absence is not treated as zero error"
-
-    if sample in (None, "", "0", 0, 0.0):
-        return "inconclusive", None, "not enough observations to claim equivalence"
-
-    if packet_v == 0.0:
-        delta = abs(hybrid_v - packet_v)
-        ok = delta <= (limit / 100.0 if kind == "pp" else limit)
-        return ("pass" if ok else "fail"), delta, "zero reference; absolute difference"
-
-    if kind == "pp":
-        delta = abs(hybrid_v - packet_v) * (100.0 if abs(packet_v) <= 1.0 and abs(hybrid_v) <= 1.0 else 1.0)
-    else:
-        delta = abs(hybrid_v - packet_v) / abs(packet_v)
-
-    return ("pass" if delta <= limit else "fail"), delta, "paired screening on one seed"
 
 
 class Context:
@@ -355,13 +319,15 @@ def resolve_timing(timing: ProfileTiming, scenario: ScenarioConfig, period_s: fl
     return timing.warmup_s, float(measure), timing.drain_s
 
 
-def run_validation(*, constellations_path=None, radio_path=None, profile: str = "full", sizes=None, out_root: Path = Path("results")) -> dict:
+def run_validation(*, constellations_path=None, radio_path=None, profile: str = "full", sizes=None, out_root: Path = Path("results"),
+                   code: str | None = None) -> dict:
     """Constellation and topology diagnostics before any network experiment."""
     configs = config_dir()
     specs = load_constellations(constellations_path or configs / "constellations.yaml")
     radio = RadioModel(load_radio(radio_path or configs / "radio_rf.yaml"))
     sim_cfg = load_sim(configs / "sim.yaml")
-    out_dir = Path(out_root) / "validation" / profile
+    run_root = labeled_run_root(Path(out_root), "validate", code or profile)
+    out_dir = run_root / "validation" / profile
     out_dir.mkdir(parents=True, exist_ok=True)
 
     summaries, series, failures, notes = [], [], [], []
@@ -383,13 +349,14 @@ def run_validation(*, constellations_path=None, radio_path=None, profile: str = 
     write_csv(out_dir / "topology_timeseries.csv", series)
     status = "FAIL" if failures else "PASS"
     _write_validation_report(out_dir / "report.md", summaries, failures, notes, status, profile)
-    _update_campaign_manifest(Path(out_root), "validation", profile, {"status": status, "sizes": [s["n"] for s in summaries]})
+    _update_campaign_manifest(run_root, "validation", profile, {"status": status, "sizes": [s["n"] for s in summaries]})
     return {"status": status, "summary_line": f"validation {profile}: {status} for N={[s['n'] for s in summaries]} -> {out_dir}", "failures": failures}
 
 
 def summarize_results(root: Path) -> list[str]:
     lines = []
-    for manifest in sorted(Path(root).glob("*/*/manifest.json")):
+    manifests = list(Path(root).glob("runs/*/*/*/manifest.json")) + list(Path(root).glob("*/*/manifest.json"))
+    for manifest in sorted(manifests):
         series_dir = manifest.parent
         info = summarize_series(series_dir)
         lines.append(f"{series_dir}: {info['ok']}/{info['planned']} ok, {info['failed']} failed, {info['missing']} missing")
@@ -402,7 +369,7 @@ def summarize_results(root: Path) -> list[str]:
 
 class Campaign:
     def __init__(self, name, profile, out_root: Path, configs, protocols_path, seeds, sizes, methods, scenarios, resume, jobs,
-                 dry_run: bool = False, reuse_from=None) -> None:
+                 dry_run: bool = False) -> None:
         self.name = name
         self.profile = profile
         self.out_root = out_root
@@ -426,7 +393,6 @@ class Campaign:
         self.dir = out_root / name / profile
         self.source = source_hash()
         self.timing = self.exp.profiles[profile]
-        self.reuse_from = Path(reuse_from) if reuse_from else None
 
     def plan(self, methods: list[MethodConfig] | None = None, seeds=None, phase: str = "main", scenarios=None) -> list[RunSpec]:
         f = self.filters
@@ -465,6 +431,9 @@ class Campaign:
         path = self.configs / "analytical.yaml"
         if method.params.get("analytical_mode"):
             method = resolve_method(method, n, load_analytical(path))
+
+        if self.name == "exp4":
+            method = resolve_exp4_threshold(method, n, self.exp.sweep)
 
         if method.params.get("w_ref_mode") != "nominal_median":
             return method
@@ -555,6 +524,10 @@ class Campaign:
         if not sweep:
             return methods
 
+        # Exp4 stores per-N B5/O3 thresholds in sweep; methods stay unsuffixed.
+        if self.name == "exp4":
+            return methods
+
         if self.profile == "smoke":
             thresholds = list(sweep.get("smoke_thresholds_s") or [])
         else:
@@ -613,21 +586,11 @@ class Campaign:
         if self.exp.search:
             return HyperparameterSearch(self).run()
 
-        if self.exp.historical:
-            raise ConfigError(
-                f"{self.name} is a historical series ({self.exp.legacy.get('o3_revision', 'legacy')} O3); "
-                "import legacy results instead of rerunning"
-            )
-
         specs = self.plan()
         self._write_manifest(specs)
-        if self.reuse_from:
-            combine_exp3_results(self.out_root, self.reuse_from, self.profile)
 
         results = self.execute(specs)
         info = summarize_series(self.dir)
-        if self.reuse_from:
-            combine_exp3_results(self.out_root, self.reuse_from, self.profile)
 
         if self.name == "exp0_scale_threshold":
             write_scale_threshold_outputs(self.dir, self.ctx)
@@ -657,11 +620,7 @@ class Campaign:
             todo.append((spec, run_id))
 
         # Sequential in-process, or independent worker processes.
-        on_tick = None
-        if self.reuse_from:
-            on_tick = lambda: combine_exp3_results(self.out_root, self.reuse_from, self.profile)
-
-        heartbeat = _Heartbeat(self.out_root, self.name, len(todo), self.jobs, on_tick=on_tick)
+        heartbeat = _Heartbeat(self.out_root, self.name, len(todo), self.jobs)
         heartbeat.start()
         try:
             if self.jobs == 1 or len(todo) <= 1:
@@ -1832,6 +1791,36 @@ def nominal_reference_weight(ctx: Context, n: int) -> dict:
     }
 
 
+def resolve_exp4_threshold(method: MethodConfig, n: int, sweep: dict) -> MethodConfig:
+    by_n = sweep.get("by_n") or {}
+    policy = by_n.get(n) or by_n.get(str(n)) or {}
+    override = policy.get(method.method_id)
+    if not override:
+        return method
+
+    params = copy.deepcopy(method.params)
+    if method.method_id == "B5":
+        params["weight_threshold_s"] = float(override["weight_threshold_s"])
+        params["theta_ref_s"] = float(override["weight_threshold_s"])
+        return replace(method, params=params)
+
+    if method.method_id != "O3":
+        raise ConfigError(f"exp4: threshold override supports B5/O3 only, got {method.method_id}")
+
+    threshold = dict(params.get("threshold") or {})
+    if "theta0_s" in override:
+        threshold["theta0_s"] = float(override["theta0_s"])
+        params["theta_ref_s"] = float(override["theta0_s"])
+    if "theta_max_s" in override:
+        threshold["theta_max_s"] = float(override["theta_max_s"])
+    params["threshold"] = threshold
+    for key in ("scale_alpha", "scale_n_ref", "w_ref_mode"):
+        if key in override:
+            params[key] = override[key]
+
+    return replace(method, params=params)
+
+
 def resolve_scale_threshold(method: MethodConfig, n: int, ctx: Context) -> MethodConfig:
     params = copy.deepcopy(method.params)
     alpha = float(params.get("scale_alpha", 0.0))
@@ -1994,7 +1983,7 @@ def summarize_series(series_dir: Path) -> dict:
     groups = ["phase", "scenario", "series", "level", "n", "method", "protocol_config_id"]
     numeric = [k for k in metric_keys if any(isinstance(r.get(k), (int, float)) and not isinstance(r.get(k), bool) for r in rows)]
     agg = aggregate(rows, groups, numeric)
-    write_csv(series_dir / "aggregate.csv", agg)
+    write_csv(series_dir / "results.csv", agg)
 
     # Per-run detail tables concatenated with the run identity.
     for name, target in (("control.csv", "control_breakdown.csv"), ("events.csv", "events.csv"), ("timeseries.csv", "metrics_timeseries.csv")):
@@ -2017,206 +2006,6 @@ def summarize_series(series_dir: Path) -> dict:
     }
 
 
-def combine_exp3_results(out_root: Path, reuse_root: Path, profile: str = "research") -> dict:
-    """Join imported B5/B6 rows with new B3/B4/O3 runs into results/exp3_v6/comparison."""
-    out_root = Path(out_root)
-    reuse_series = Path(reuse_root) / "exp3" / profile
-    new_series = out_root / "exp3" / profile
-    dest = out_root / "comparison"
-    dest.mkdir(parents=True, exist_ok=True)
-
-    imported, import_rows = _load_reusable_exp3(reuse_series)
-    fresh = _load_series_rows(new_series)
-    combined = list(imported.values()) + list(fresh.values())
-    reuse_records = []
-    seen = set()
-    for row in imported.values():
-        key = _exp3_cell_key(row)
-        seen.add(key)
-        reuse_records.append(_reuse_record(row, source="exp3_pre_b5b6", reason=import_rows[key]["reason"]))
-
-    for row in fresh.values():
-        key = _exp3_cell_key(row)
-        seen.add(key)
-        reuse_records.append(_reuse_record(row, source="exp3_v6", reason="new_run" if row.get("status") == "ok" else row.get("status") or "missing"))
-
-    for key, item in import_rows.items():
-        if key not in seen:
-            reuse_records.append(item)
-
-    write_csv(dest / "reuse.csv", reuse_records)
-    if combined:
-        metric_keys = [k for k in _metric_columns(combined) if k != "_run_dir"]
-        columns = [c for c in ID_COLUMNS] + metric_keys
-        write_csv(dest / "runs.csv", combined, columns)
-        groups = ["phase", "scenario", "series", "level", "n", "method", "protocol_config_id"]
-        numeric = [k for k in metric_keys if any(isinstance(r.get(k), (int, float)) and not isinstance(r.get(k), bool) for r in combined)]
-        write_csv(dest / "aggregate.csv", aggregate(combined, groups, numeric))
-
-    control = []
-    for row in combined:
-        if row.get("status") != "ok":
-            continue
-
-        run_dir = Path(row["_run_dir"]) if row.get("_run_dir") else None
-        path = (run_dir / "control.csv") if run_dir else None
-        if path and path.exists():
-            ident = {"run_id": row["run_id"], "scenario": row.get("scenario"), "n": row.get("n"), "method": row.get("method"), "seed": row.get("seed")}
-            control.extend({**ident, **r} for r in read_csv(path))
-
-    write_csv(dest / "control_breakdown.csv", control)
-    for row in combined:
-        row.pop("_run_dir", None)
-
-    complete = _exp3_complete_groups(combined)
-    accepted = sum(1 for r in reuse_records if r.get("reason") == "imported")
-    new_ok = sum(1 for r in reuse_records if r.get("reason") == "new_run")
-    failed = sum(1 for r in combined if r.get("status") == "failed")
-    write_json(dest / "manifest.json", {
-        "kind": "exp3_v6_comparison",
-        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "reuse_root": str(reuse_root),
-        "new_root": str(out_root),
-        "imported": accepted,
-        "new_ok": new_ok,
-        "failed": failed,
-        "complete_groups": complete,
-        "rows": len(combined),
-    })
-    _write_exp3_comparison_summary(dest, combined, complete, accepted, new_ok, failed)
-    return {"imported": accepted, "new_ok": new_ok, "complete_groups": complete, "failed": failed}
-
-
-def _exp3_cell_key(row: dict) -> tuple:
-    return (str(row.get("scenario")), str(row.get("method")), int(row.get("seed") or 0), str(row.get("phase") or "main"))
-
-
-def _reuse_record(row: dict, *, source: str, reason: str) -> dict:
-    return {
-        "cell": f"{row.get('scenario')}__{row.get('method')}__s{row.get('seed')}",
-        "scenario": row.get("scenario"),
-        "method": row.get("method"),
-        "n": row.get("n"),
-        "seed": row.get("seed"),
-        "source": source,
-        "source_run_id": row.get("run_id"),
-        "source_hash": row.get("source_hash"),
-        "protocol_config_id": row.get("protocol_config_id"),
-        "tape_hash": row.get("tape_hash"),
-        "status": row.get("status"),
-        "reason": reason,
-    }
-
-
-def _load_series_rows(series_dir: Path) -> dict:
-    rows = {}
-    runs = series_dir / "runs"
-    if not runs.exists():
-        return rows
-
-    for metrics_path in runs.glob("*/metrics.json"):
-        data = read_json(metrics_path)
-        row = dict(data["row"])
-        status_path = metrics_path.parent / "status.json"
-        if status_path.exists():
-            row["status"] = read_json(status_path).get("status", row.get("status"))
-        else:
-            row.setdefault("status", "ok")
-
-        row["_run_dir"] = str(metrics_path.parent)
-        env = data.get("environment") or {}
-        row.setdefault("source_hash", env.get("source_hash"))
-        manifest_path = series_dir / "manifest.json"
-        if manifest_path.exists() and not row.get("source_hash"):
-            env = (read_json(manifest_path).get("environment") or {})
-            row["source_hash"] = env.get("source_hash")
-
-        rows[_exp3_cell_key(row)] = row
-
-    return rows
-
-
-def _load_reusable_exp3(series_dir: Path) -> tuple[dict, dict]:
-    accepted = {}
-    records = {}
-    for key, row in _load_series_rows(series_dir).items():
-        method = row.get("method")
-        reason = _reuse_reason(row)
-        records[key] = _reuse_record(row, source="exp3_pre_b5b6", reason=reason)
-        if reason == "imported":
-            accepted[key] = row
-
-    return accepted, records
-
-
-def _reuse_reason(row: dict) -> str:
-    if row.get("method") not in EXP3_REUSE_METHODS:
-        return "wrong_method"
-
-    run_dir = Path(row["_run_dir"]) if row.get("_run_dir") else None
-    if not run_dir or not (run_dir / "metrics.json").exists() or not (run_dir / "status.json").exists():
-        return "missing_files"
-
-    if row.get("status") != "ok":
-        return f"status_{row.get('status')}"
-
-    if not row.get("conservation_ok"):
-        return "conservation_failed"
-
-    if (row.get("warmup_s"), row.get("measure_s"), row.get("drain_s")) != (30.0, 180.0, 5.0):
-        return "window_mismatch"
-
-    if int(row.get("seed") or 0) != 200:
-        return "seed_mismatch"
-
-    return "imported"
-
-
-def _exp3_complete_groups(rows: list[dict]) -> int:
-    groups = {}
-    for row in rows:
-        if row.get("status") != "ok":
-            continue
-
-        key = (row.get("scenario"), row.get("seed"), row.get("phase") or "main")
-        groups.setdefault(key, set()).add(row.get("method"))
-
-    needed = set(EXP3_REUSE_METHODS + EXP3_NEW_METHODS)
-    return sum(1 for methods in groups.values() if needed <= methods)
-
-
-def _write_exp3_comparison_summary(dest: Path, rows: list[dict], complete: int, imported: int, new_ok: int, failed: int) -> None:
-    lines = [
-        "# Exp3 v6 — сравнение",
-        "",
-        f"Импортировано B5/B6: {imported}. Новых ok: {new_ok}. Упавших: {failed}. Полных групп из пяти методов: {complete}.",
-        "",
-        "Один seed 200, окно 180 с. Это не оценка межсидовой дисперсии.",
-        "",
-    ]
-    by_group = {}
-    for row in rows:
-        if row.get("status") != "ok":
-            continue
-
-        by_group.setdefault((row.get("scenario"), row.get("n")), []).append(row)
-
-    shown = ["pdr", "stretch_violation_eps0.1", "delay_p95_ms", "control_traffic_bps_per_node", "lost_loop_share"]
-    for key in sorted(by_group, key=lambda item: (str(item[0]), int(item[1] or 0))):
-        members = sorted(by_group[key], key=lambda r: str(r.get("method")))
-        if len({m.get("method") for m in members}) < 2:
-            continue
-
-        lines += [f"## {key[0]}", "", "| метод | " + " | ".join(shown) + " |", "|---|---:|" + "---:|" * len(shown)]
-        for row in members:
-            cells = [_fmt(row.get(name)) for name in shown]
-            lines.append(f"| {row.get('method')} | " + " | ".join(cells) + " |")
-
-        lines.append("")
-
-    (dest / "summary.md").write_text("\n".join(lines), encoding="utf-8")
-
-
 PAPER_METHOD = {
     "B5": "B3",
     "B5_balanced": "B3",
@@ -2235,94 +2024,6 @@ def paper_method_name(method_id: str) -> str:
         if base == prefix or base.startswith(prefix + "_"):
             return paper
     return method_id
-
-
-def import_exp2_legacy(legacy_root: Path, out_dir: Path) -> dict:
-    """Import the 96 historical Exp2 rows and 32 aggregates; do not rerun."""
-    import hashlib
-
-    legacy_root = Path(legacy_root)
-    raw_path = legacy_root / "exp2" / "raw_legacy.jsonl"
-    agg_path = legacy_root / "exp2" / "aggregate_legacy.csv"
-    manifest_path = legacy_root / "MANIFEST.json"
-    if not raw_path.exists() or not agg_path.exists():
-        raise ConfigError(f"legacy Exp2 files are missing under {legacy_root}")
-
-    checksums = {}
-    if manifest_path.exists():
-        expected = read_json(manifest_path).get("sha256") or {}
-        for rel, digest in expected.items():
-            path = legacy_root / rel
-            if not path.exists():
-                checksums[rel] = "missing"
-                continue
-
-            checksums[rel] = "ok" if hashlib.sha256(path.read_bytes()).hexdigest() == digest else "mismatch"
-
-    rows = [json.loads(line) for line in raw_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if len(rows) != 96:
-        raise ConfigError(f"expected 96 Exp2 raw rows, got {len(rows)}")
-
-    seen = set()
-    tapes = {}
-    for row in rows:
-        if row.get("status") != "ok" or not row.get("conservation_ok"):
-            raise ConfigError(f"legacy row is not a valid ok measurement: {row.get('scenario')} {row.get('method')} s{row.get('seed')}")
-
-        if str(row.get("method", "")).startswith("O2"):
-            raise ConfigError("O2 rows must stay out of the scientific Exp2 export")
-
-        key = (row["scenario"], row["method"], int(row["seed"]))
-        if key in seen:
-            raise ConfigError(f"duplicate legacy row {key}")
-
-        seen.add(key)
-        group = (row["scenario"], int(row["seed"]))
-        tapes.setdefault(group, set()).add(row.get("tape_hash"))
-        row["paper_method"] = paper_method_name(row["method"])
-        row["legacy_experiment"] = row.get("experiment")
-        row["experiment"] = "exp2"
-        row["source_hash"] = row.get("source_hash") or "cb56ba7db8db9f2f"
-
-    mixed = [group for group, hashes in tapes.items() if len(hashes) != 1]
-    if mixed:
-        raise ConfigError(f"tape_hash differs inside Exp2 groups: {mixed[:4]}")
-
-    aggregates = read_csv(agg_path)
-    if len(aggregates) != 32:
-        raise ConfigError(f"expected 32 Exp2 aggregate rows, got {len(aggregates)}")
-
-    grouped = {}
-    for row in rows:
-        grouped.setdefault((row["scenario"], row["method"]), []).append(row)
-
-    for item in aggregates:
-        members = grouped.get((item["scenario"], item["method"])) or []
-        if len(members) != 3:
-            raise ConfigError(f"aggregate {item['scenario']} {item['method']} does not have 3 seeds")
-
-        for metric in ("pdr", "stretch_violation_eps0.1", "delay_p95_ms", "control_traffic_bps_per_node"):
-            mean = sum(float(row[metric]) for row in members) / 3.0
-            if abs(mean - float(item[f"{metric}_mean"])) > 1e-6 * max(1.0, abs(mean)):
-                raise ConfigError(f"aggregate mismatch {item['scenario']} {item['method']} {metric}")
-
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    write_csv(out_dir / "raw_imported.csv", rows)
-    write_csv(out_dir / "aggregate_imported.csv", aggregates)
-    write_json(out_dir / "import_manifest.json", {
-        "kind": "exp2_legacy_import",
-        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "legacy_root": str(legacy_root),
-        "source_hash_legacy": "cb56ba7db8db9f2f",
-        "raw_rows": len(rows),
-        "aggregate_rows": len(aggregates),
-        "o3_revision": "fixed_t3",
-        "note": "Historical Adaptive Orbi.link; not the Exp3/Exp4 scaled policy",
-        "paper_method": PAPER_METHOD,
-        "checksums": checksums,
-    })
-    return {"failed": 0, "summary_line": f"imported exp2: {len(rows)} raw, {len(aggregates)} aggregates -> {out_dir}"}
 
 
 def screening_checks(row: dict) -> tuple[list[str], list[str]]:
@@ -2749,7 +2450,7 @@ def _write_summary(series_dir: Path, manifest: dict, rows: list[dict], agg: list
 
         lines.append("")
 
-    lines += ["Все метрики и знаменатели — в runs.csv и aggregate.csv; NA означает неприменимость, причина в runs/<run_id>/metrics.json (na_reasons).", ""]
+    lines += ["Все метрики и знаменатели — в runs.csv и results.csv; NA означает неприменимость, причина в runs/<run_id>/metrics.json (na_reasons).", ""]
     (series_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 
 

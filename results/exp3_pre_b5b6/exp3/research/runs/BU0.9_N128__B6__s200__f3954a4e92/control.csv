@@ -1,4 +1,0 @@
-message_type,transmissions,bits,bits_per_s,retransmissions,received,dropped,attempts_on_dead_link,initiated
-ack,955502,152880320,849335,0,955502,7124,0,0
-avail,962627,581585928,3.23103e+06,441501,962626,6618,0,41098
-hello,79398,12703680,70576,0,79398,338,0,0

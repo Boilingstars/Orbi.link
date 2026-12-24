@@ -1,7 +1,0 @@
-row_type,t_s,element,active_before,phase,owner,change,cause,sampled_reachable_nodes,partition,detection_latency_s,conv90_s,conv95_s,conv100_s,censored,superseded,closed_at_s
-isl_failure_start,114,204,true,measure,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
-isl_failure_end,119,204,false,measure,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
-convergence,114,408,NA,NA,93,down,isl_failure,128,false,0.3,0.401117,0.40797,0.419241,false,false,114.419
-convergence,114,409,NA,NA,109,down,isl_failure,128,false,0.3,0.404598,0.411192,0.427104,false,false,114.427
-convergence,119,409,NA,NA,109,up,isl_failure,128,false,0.3,0.401897,0.408752,0.420865,false,false,119.421
-convergence,119,408,NA,NA,93,up,isl_failure,128,false,0.3,0.400272,0.407536,0.421396,false,false,119.421

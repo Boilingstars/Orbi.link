@@ -35,7 +35,17 @@ tests/
   perf/                            explicit only, not in testpaths
   conftest.py, fakes.py            shared fixtures and the fake NodeView
 results/           run outputs, git-ignored except results/README.md
+  final/           article archive: tables, plot.py, and plots/
+  runs/            every new campaign, labelled by experiment, code word, date and time
 ```
+
+## Results
+
+`results/final/` holds the full experiment history, not only the rows drawn on the current article figures. Each `results/final/experimentN/` keeps `results.csv` (and any extra `results_*.csv` slices), seed-level `runs.csv` when those runs still exist, `plot.py`, and a `plots/` folder for the figures. Columns `campaign`, `variant`, and `chart` mark the source campaign, the parameter set, and whether a row belongs to the current chart subset. Extra loads, thresholds, seeds, constellation sizes, and scenarios stay in the same tables so they can be plotted or analysed later.
+
+Any new run writes under `results/runs/`. The directory name is `<experiment>_<code>_<YYYYMMDD>_<HHMMSS>`, for example `exp3_n96adapt_20261224_205500`. Pass the code word with `--code`. `--resume` continues the latest directory with the same experiment and code word. After the useful tables are copied into `results/final/`, the labelled run directory can be removed.
+
+Exp6 remains in the simulator, but its calibration path still needs further work before it is treated as a finished article series.
 
 ## Where a change goes
 
@@ -45,7 +55,7 @@ results/           run outputs, git-ignored except results/README.md
 - Any distribution of state uses `control/flooding.py`. Any path uses `routing/spf.py`. Any link cost uses `routing/weights.py`.
 - A new metric goes into `MetricObserver` in `metrics.py`, with an `na_reasons` entry when it does not apply, and into `results/README.md`.
 - A new experiment is a YAML in `configs/experiments/`; seeds must stay inside their stage range in `configs/seeds.yaml`.
-- Output paths come from `--out`; no absolute paths in code.
+- Output paths come from `--out`; no absolute paths in code. New campaigns land in `results/runs/<experiment>_<code>_<date>_<time>/`.
 
 ## What must not change silently
 
@@ -96,7 +106,7 @@ Tests never start a campaign. Do not start a full campaign to confirm a refactor
 
 ```bash
 py -3 -m orbilink validate --profile smoke --n 16
-py -3 -m orbilink experiment --name exp1 --profile smoke --scenario S6 --out results_dev
+py -3 -m orbilink experiment --name exp1 --profile smoke --scenario S6 --code smoke --out results
 ```
 
-Before a full campaign, check its size with `--dry-run` and keep the campaign order from `README.md`: `validate`, `exp1`, `exp7-pilot`, `exp6`, then `exp3`, `exp2`, `exp7-final`, `exp4`, `sensitivity` with `--protocols results/exp6/full/frozen_protocols.yaml`.
+Before a full campaign, check its size with `--dry-run` and keep the campaign order from `README.md`: `validate`, `exp1`, `exp7-pilot`, `exp6`, then `exp3`, `exp2`, `exp7-final`, `exp4`, `sensitivity` with the frozen protocol file stored under `results/final/`.
